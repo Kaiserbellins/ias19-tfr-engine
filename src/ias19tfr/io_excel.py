@@ -41,7 +41,8 @@ def _num(v, default=0.0) -> float:
 
 # ---------------------------------------------------------------- basi tecniche
 
-def ipotesi_da_excel(path: str, aliquota_tfr: float = ALIQUOTA_TFR) -> Ipotesi:
+def ipotesi_da_excel(path: str, aliquota_tfr: float = ALIQUOTA_TFR, foglio_tav: str = "Tav",
+                     foglio_tax: str = "Tax", prima_col_incremento: int = 6) -> Ipotesi:
     """Legge `Tax` e `Tav` nel layout del foglio storico.
 
     Tav: colonne X/Y = l_x RG48 maschi/femmine (righe 2..113 = eta 0..111);
@@ -49,9 +50,11 @@ def ipotesi_da_excel(path: str, aliquota_tfr: float = ALIQUOTA_TFR) -> Ipotesi:
          colonne B..K = maschi p=1..10, L..U = femmine p=1..10.
     Tax: righe 2..51 = anni 1..50; B inflazione, C rivalutazione (solo controllo),
          D attualizzazione, F..O incremento salariale reale p=1..10.
+    Nel file unico (`file_unico`) i fogli si chiamano `Tavole` e `Tassi` e gli incrementi
+    salariali stanno in E..N (`prima_col_incremento=5`).
     """
     wb = _apri(path)
-    tav = wb["Tav"]
+    tav = wb[foglio_tav]
     rows = list(tav.iter_rows(min_row=1, max_row=341, max_col=27, values_only=True))
 
     def cell(r, c):  # r, c 1-based
@@ -69,16 +72,17 @@ def ipotesi_da_excel(path: str, aliquota_tfr: float = ALIQUOTA_TFR) -> Ipotesi:
             ant[(sesso, p)] = np.array([_num(cell(230 + x, col)) for x in range(ETA_MAX + 1)])
     tavola = TavolaPermanenza.costruisci(lx_base, dim, ant)
 
-    tax = wb["Tax"]
+    tax = wb[foglio_tax]
     trows = list(tax.iter_rows(min_row=2, max_row=1 + N_ANNI, max_col=15, values_only=True))
     infl = np.array([_num(r[1]) for r in trows])
     riv_foglio = np.array([_num(r[2]) for r in trows])
     att = np.array([_num(r[3]) for r in trows])
-    incr = {p: np.array([_num(r[4 + p]) for r in trows]) for p in range(1, N_CATEGORIE + 1)}
+    incr = {p: np.array([_num(r[prima_col_incremento - 2 + p]) for r in trows])
+            for p in range(1, N_CATEGORIE + 1)}
     fin = IpotesiFinanziarie(inflazione=infl, attualizzazione=att, incremento_reale=incr)
     scarto = np.abs(fin.tasso_rivalutazione() - riv_foglio).max()
     if scarto > 1e-5:
-        raise ValueError(f"Tax: la rivalutazione del foglio differisce dalla regola di legge di {scarto:.6f}")
+        raise ValueError(f"{foglio_tax}: la rivalutazione del foglio differisce dalla regola di legge di {scarto:.6f}")
     wb.close()
     return Ipotesi(tavola=tavola, finanziarie=fin, aliquota_tfr=aliquota_tfr)
 
@@ -151,6 +155,35 @@ def dati_da_foglio_storico(path: str, arrotonda: bool = True) -> DatiValutazione
     if intervalli and all(k is not None for k in nuove):
         dip = [replace(e, azienda=k) for e, k in zip(dip, nuove)]
     return DatiValutazione(dip, aziende)
+
+
+def file_unico(path: str, arrotonda: bool = True):
+    """Cartella unica con dati e basi tecniche (es. `dati_test2.xlsx`): (DatiValutazione, Ipotesi).
+
+    - `Input`: intestazione in riga 1, dati dalla riga 2 con le colonne di `InputTFR`
+      (progr., Periodo, Cod Dip, Azienda, C.Costo, Eta, Sesso, Anzianita, Futuro, Carriera, RAL,
+      TFR, FIP in percentuale);
+    - `Tassi`: come `Tax`, ma incrementi salariali p=1..10 nelle colonne E..N;
+    - `Tavole`: stesso layout di `Tav`.
+    Nessun foglio `Pilota`: le aziende prendono il codice dei dati.
+    """
+    wb = _apri(path)
+    ws = wb["Input"]
+    dip = []
+    for r in ws.iter_rows(min_row=2, max_col=13, values_only=True):
+        if not isinstance(r[2], (int, float)) and not (isinstance(r[2], str) and r[2].strip().isdigit()):
+            continue
+        _, _, cod, az, _cc, eta, sesso, anz, fut, car, ral, tfr, fip = r
+        dip.append(_normalizza(cod, az, eta, sesso, anz, fut, car, ral, tfr, _num(fip) / 100, arrotonda))
+    wb.close()
+    aziende: Dict[int, Azienda] = {}
+    for e in dip:
+        a = aziende.setdefault(e.azienda, Azienda(e.azienda, f"Azienda {e.azienda}"))
+        a.dipendenti += 1
+    dv = DatiValutazione(dip, aziende)
+    dv.avvisi.extend(valida(dv))
+    ip = ipotesi_da_excel(path, foglio_tav="Tavole", foglio_tax="Tassi", prima_col_incremento=5)
+    return dv, ip
 
 
 def dati_da_schema_cliente(path: str, aziende_almeno_50: Optional[Set[int]] = None,

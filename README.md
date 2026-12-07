@@ -76,6 +76,14 @@ ias19tfr valuta --dati "Schema dati TFR 30.09.2026.xlsx" --ipotesi ipotesi_2026_
     --aziende-50 1,2,3 --uscita risultati.xlsx
 ```
 
+Con `--formato unico` dati e basi tecniche stanno in un solo file con i fogli `Input` (colonne di
+`InputTFR`, dati dalla riga 2), `Tassi` (come `Tax`, incrementi salariali in E..N) e `Tavole` (come
+`Tav`); `--ipotesi` non serve:
+
+```bash
+ias19tfr valuta --dati dati_test2.xlsx --formato unico --uscita risultati.xlsx
+```
+
 Il file di ipotesi è una cartella Excel con i fogli `Tax` (inflazione, attualizzazione, incrementi
 salariali per categoria, 50 anni) e `Tav` (RG48 e frequenze di dimissione e anticipazione per età),
 nello stesso layout del foglio storico.

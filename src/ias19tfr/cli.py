@@ -32,7 +32,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .engine import valuta
-from .io_excel import dati_da_foglio_storico, dati_da_schema_cliente, ipotesi_da_excel
+from .io_excel import dati_da_foglio_storico, dati_da_schema_cliente, file_unico, ipotesi_da_excel
 from .output import scrivi_risultati
 from .riconciliazione import movimentazione
 from .scenari import griglia_sensitivity, scomposizione_csl, sensitivity_assoluta
@@ -174,8 +174,9 @@ def main(argv=None) -> int:
                    help="singoli trimestri per differenza (default: progressivi dall'inizio dell'esercizio)")
     v = sub.add_parser("valuta", help="valutazione rapida e Excel dei risultati")
     v.add_argument("--dati", required=True)
-    v.add_argument("--ipotesi", required=True, help="cartella con i fogli Tax e Tav")
-    v.add_argument("--formato", choices=["cliente", "storico"], default="cliente")
+    v.add_argument("--ipotesi", default="", help="cartella con i fogli Tax e Tav (non serve con --formato unico)")
+    v.add_argument("--formato", choices=["cliente", "storico", "unico"], default="cliente",
+                   help="unico: un solo file con i fogli Input, Tassi e Tavole")
     v.add_argument("--aziende-50", default="", help="codici aziende con almeno 50 dipendenti")
     v.add_argument("--metodo", choices=["financial", "lineare"], default="financial")
     v.add_argument("--uscita", required=True)
@@ -186,8 +187,17 @@ def main(argv=None) -> int:
     if a.cmd == "ifrs18":
         return ifrs18(a.config, a.uscita, a.cliente, a.trimestri, a.nota_modello, a.nota_uscita, a.autore)
 
-    ip = ipotesi_da_excel(a.ipotesi)
-    if a.formato == "storico":
+    if a.formato == "unico":
+        dv, ip = file_unico(a.dati)
+        if a.ipotesi:
+            ip = ipotesi_da_excel(a.ipotesi)
+    elif not a.ipotesi:
+        ap.error("--ipotesi obbligatorio con i formati cliente e storico")
+    else:
+        ip = ipotesi_da_excel(a.ipotesi)
+    if a.formato == "unico":
+        pass
+    elif a.formato == "storico":
         dv = dati_da_foglio_storico(a.dati)
     else:
         dv = dati_da_schema_cliente(a.dati, aziende_almeno_50=_lista_int(a.aziende_50))
