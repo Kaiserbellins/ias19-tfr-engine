@@ -52,6 +52,9 @@ Con `sintetica: true` nella sezione `relazione` si ottiene una relazione riassun
 tecniche, risultati, duration): senza valutazione precedente vengono
 omessi rilevazione contabile, interest cost e utili/perdite attuariali, con una nota che lo spiega.
 Con una sola società il totale non viene ripetuto e i riferimenti al Gruppo diventano alla Società.
+Con `template: cliente` (e `autore`) la relazione viene scritta sul template documentale Eurokleis per il
+cliente (`Relazione-Cliente.docx`, lo stesso della nota IFRS 18): copertina, metadati e revisioni compilati,
+corpo riassuntivo generato (`relazione_cliente.py`, con i costruttori comuni in `template_cliente.py`).
 La sezione `dati` accetta anche `formato: unico` (in tal caso `ipotesi` non serve).
 
 Le tabelle che nel modello erano immagini diventano tabelle Word. Sommario e indici si aggiornano

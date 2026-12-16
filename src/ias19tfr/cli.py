@@ -24,6 +24,8 @@ Esempio di valutazione.yaml (vedi esempi/valutazione_esempio.yaml):
       cliente: "Garofalo Healthcare S.p.A."            # default: parole chiave del modello
       categorie: {1: "Dirigenti", 2: "Quadri", 3: "Impiegati"}   # nomi dei codici carriera
       sintetica: false                 # true: relazione riassuntiva (metodologia, basi tecniche, duration)
+      template: relazione              # cliente: relazione sul template documentale (Relazione-Cliente.docx)
+      autore: "Nome Cognome"           # con template cliente: autore in copertina e nei metadati
 
 Con `dati: {file: ..., formato: unico}` dati e basi tecniche stanno nello stesso file e `ipotesi` non serve.
 """
@@ -156,7 +158,11 @@ def esegui(cfg_path: str) -> int:
             categorie={int(k): str(v) for k, v in (rel.get("categorie") or {}).items()},
             data_emissione=_data(rel["data_emissione"]) if rel.get("data_emissione") else None,
             sintetica=bool(rel.get("sintetica")))
-        scrivi_relazione(modello, str(base / rel["uscita"]), dr)
+        if rel.get("template") == "cliente":
+            from .relazione_cliente import scrivi_relazione_cliente
+            scrivi_relazione_cliente(modello, str(base / rel["uscita"]), dr, autore=rel.get("autore", ""))
+        else:
+            scrivi_relazione(modello, str(base / rel["uscita"]), dr)
         print(f"Relazione scritta in {base / rel['uscita']}")
 
     t = res[0]

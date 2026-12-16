@@ -1,0 +1,248 @@
+"""Relazione IAS 19 del TFR sul template documentale Eurokleis per il cliente ("Relazione-Cliente.docx").
+
+Relazione riassuntiva: incarico, metodologia (PUCM con Financial Proration), basi tecniche demografiche e
+finanziarie, caratteristiche del collettivo, risultati, duration, service cost pro futuro ed erogazioni
+attese, sensitivity. Senza valutazione precedente (`movimenti` assente) non sono esposti interest cost,
+utili/perdite attuariali e riconciliazione della passivita, e una nota lo spiega.
+"""
+from __future__ import annotations
+
+from typing import List
+
+import numpy as np
+
+from .relazione import (ETA_INGRESSO, CLASSI_ANZ, CLASSI_ETA, DatiRelazione, _categorie_usate, _descrivi_serie, _grafico, _it,
+                        _nome, _nome_categoria, _ordine, _tasso_equivalente, data_lunga, euro, numero, pct)
+from .template_cliente import LARGHEZZA_CM, DocumentoCliente
+
+
+def _frequenze(r: DatiRelazione, indice: int) -> str:
+    comp = r.ip.tavola.componenti
+    if comp is None:
+        return "-"
+    valori = set()
+    for sesso in (1, 2):
+        for p in _categorie_usate(r):
+            v = comp[indice][(sesso, p)][ETA_INGRESSO + 1:66]
+            valori.add(pct(float(v[0])) if np.allclose(v, v[0]) else f"da {pct(float(v.min()))} a {pct(float(v.max()))}")
+    return "; ".join(sorted(valori))
+
+
+def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore: str = "",
+                             societa_autore: str = "Eurokleis") -> None:
+    dv_data = data_lunga(r.data_valutazione)
+    dc_ = r.data_valutazione.strftime("%d/%m/%Y")
+    titolo = f"Valutazione IAS 19 del Trattamento di Fine Rapporto al {dv_data}"
+    dc = DocumentoCliente(modello, uscita, titolo, r.cliente, keywords=f"TFR, IAS 19, {r.cliente}",
+                          oggetto=f"{r.cliente} - valutazione IAS 19 del TFR al {dc_}", autore=autore,
+                          societa_autore=societa_autore, data_emissione=r.data_emissione)
+    P, H1, H2, T, D = dc.P, dc.H1, dc.H2, dc.tabella, dc.didascalia
+    t = r.res[0]
+    dbo = t.dbo_metodo(r.metodo)
+    fin = r.ip.finanziarie
+    una = r.una_societa
+    soggetto = "della Società" if una else "del Gruppo"
+    societa = [k for k in _ordine(r.res) if k] or [0]
+    out: List = []
+
+    # 1. premessa
+    out += [
+        H1("Premessa"),
+        dc.occhiello(f"{r.cliente} – TFR al {dc_}"),
+        P(f"Su incarico di {r.cliente} è stata svolta la valutazione attuariale al {dv_data} del Fondo di "
+          f"Trattamento di Fine Rapporto (art. 2120 c.c.) {soggetto} secondo il principio contabile internazionale "
+          f"IAS 19 «Benefici per i dipendenti», come recepito dal Regolamento (CE) n. 1725/2003 e successive "
+          f"modifiche, incluso il Regolamento (UE) n. 475/2012. Il TFR è trattato come piano a benefici definiti "
+          f"(§55-150)."),
+        P("La responsabilità dei dati anagrafici, retributivi e contabili forniti per la valutazione compete alla "
+          "Società; compete a Eurokleis la definizione del modello di calcolo e delle basi tecniche, l'esecuzione "
+          "dei calcoli e la certificazione attuariale dei risultati."),
+        P("La presente relazione espone sinteticamente la metodologia, le basi tecniche, i risultati e la duration "
+          "della passività. Trattandosi di una valutazione priva di un termine di raffronto (valutazione "
+          "precedente), non sono determinati l'interest cost e gli utili e le perdite attuariali del periodo."),
+    ]
+
+    # 2. metodologia
+    out += [
+        H1("Metodologia attuariale"),
+        P("I paragrafi 67-69 dello IAS 19 prevedono la valutazione dell'obbligazione con il metodo della proiezione "
+          "unitaria del credito (Projected Unit Credit Method, PUCM): la passività è il valore attuale medio delle "
+          "prestazioni future attribuibili al servizio già prestato alla data di valutazione, stimate tenendo conto "
+          "delle probabilità di uscita del dipendente, della rivalutazione del fondo e della dinamica retributiva."),
+        P("Il metodo è applicato nella versione Financial Proration, che attribuisce la prestazione al servizio "
+          "prestato in proporzione finanziaria anziché lineare (anni di anzianità sul totale). In questo modo si tiene "
+          "conto in modo analitico delle anticipazioni del TFR ottenute dai dipendenti e dell'eventuale adesione alla "
+          "previdenza complementare, che rendono non lineare il rapporto tra benefici e anni di lavoro."),
+        P("La passività è ottenuta come somma di due componenti, calcolate dipendente per dipendente:"),
+        T([["Componente", "Sigla", "Definizione"],
+           ["Current Concern Provision", "CCP", "Fondo TFR contabile alla data di valutazione"],
+           ["Differenziale di valutazione", "DW", "Differenza tra il valore attuale del TFR maturato, rivalutato fino "
+                                                  "all'epoca di uscita, e il fondo contabile"],
+           ["Past Service Liability", "PSL", "CCP + DW: valore attuale medio del TFR già maturato"],
+           ["Current Service Liability", "CSL", "Valore attuale delle quote future rivalutate al netto delle quote "
+                                                "stesse attualizzate all'epoca di maturazione"],
+           ["Defined Benefit Obligation", "DBO", "PSL + CSL: passività da iscrivere in bilancio"]],
+          [5.0, 1.6, LARGHEZZA_CM - 6.6], allinea=["l", "c", "l"]),
+        D("Tabella", "Componenti della valutazione"),
+        P("Per le società con almeno 50 dipendenti le quote maturate dal 1° gennaio 2007 sono versate al Fondo di "
+          "Tesoreria INPS o alla previdenza complementare e non concorrono alla passività; la CSL è quindi nulla e "
+          "la DBO coincide con la PSL."),
+    ]
+
+    # 3. basi tecniche
+    righe_cat = [[f"Incremento salariale reale, categoria {_nome_categoria(r, p)}",
+                  _descrivi_serie(fin.incremento_reale[p])] for p in _categorie_usate(r)]
+    pv = float(t.per_anno["pv_pagamenti"].sum())
+    equivalente = _tasso_equivalente(t.per_anno["pagamenti"], pv) if pv else float(fin.attualizzazione[0])
+    out += [
+        H1("Basi tecniche"),
+        P("Le basi tecniche comprendono ipotesi demografiche, che descrivono l'uscita dei dipendenti dal collettivo, "
+          "e ipotesi finanziarie, che descrivono la rivalutazione del fondo, la dinamica retributiva e "
+          "l'attualizzazione (§75-98)."),
+        H2("Ipotesi demografiche"),
+        P("La permanenza in servizio è descritta dalla tavola RG48 della Ragioneria Generale dello Stato, distinta "
+          "per sesso, integrata con le uscite per dimissioni e altre cause e con le anticipazioni del TFR, che "
+          "costituiscono un'uscita di natura finanziaria. Il pensionamento è previsto al termine dell'orizzonte di "
+          "servizio indicato per ciascun dipendente."),
+        T([["Ipotesi", "Valore"],
+           ["Mortalità", "Tavola RG48 della Ragioneria Generale dello Stato, distinta per sesso"],
+           ["Frequenza annua di dimissione e altre cause", _frequenze(r, 1)],
+           ["Frequenza annua di anticipazione", _frequenze(r, 2)],
+           ["Pensionamento", "Al termine dell'orizzonte futuro di servizio comunicato per ciascun dipendente"]],
+          [6.0, LARGHEZZA_CM - 6.0], allinea=["l", "l"]),
+        D("Tabella", "Ipotesi demografiche"),
+        H2("Ipotesi finanziarie"),
+        P("Il tasso di rivalutazione del TFR è pari all'1,50% più il 75% dell'inflazione, al netto dell'imposta "
+          "sostitutiva del 17% sulle rivalutazioni. I tassi di attualizzazione sono desunti, per ciascuna scadenza, "
+          "dalla curva dei rendimenti di titoli obbligazionari di primarie società (rating AA o superiore) "
+          "denominati in euro, in coerenza con il §83 dello IAS 19."),
+        T([["Ipotesi", "Valore"],
+           ["Tasso di inflazione", _descrivi_serie(fin.inflazione)],
+           ["Tasso di rivalutazione del TFR", _descrivi_serie(fin.tasso_rivalutazione(), 4)],
+           ["Tasso di attualizzazione", f"curva per scadenza: {pct(float(fin.attualizzazione[0]), 4)} il primo anno, "
+                                        f"{pct(float(fin.attualizzazione[9]), 4)} il decimo; tasso costante "
+                                        f"equivalente {pct(equivalente, 2)}"]] + righe_cat,
+          [6.0, LARGHEZZA_CM - 6.0], allinea=["l", "l"]),
+        D("Tabella", "Ipotesi finanziarie"),
+    ]
+    anni = [1, 2, 3, 4, 5, 10, 15, 20, 30, 40, 50]
+    riv = fin.tasso_rivalutazione()
+    out += [
+        P("Si riportano i tassi annui utilizzati per alcune scadenze:"),
+        T([["Anno", "Inflazione", "Rivalutazione TFR", "Attualizzazione"]]
+          + [[str(a), pct(float(fin.inflazione[a - 1]), 2), pct(float(riv[a - 1]), 4),
+              pct(float(fin.attualizzazione[a - 1]), 4)] for a in anni if a <= len(fin.attualizzazione)],
+          [2.5, 3.5, 3.5, 3.5], allinea=["c", "r", "r", "r"]),
+        D("Tabella", "Tassi annui di inflazione, rivalutazione e attualizzazione"),
+    ]
+
+    # 4. collettivo
+    dip = r.dv.dipendenti
+    n = len(dip)
+    out += [
+        H1("Caratteristiche del collettivo"),
+        P(f"La valutazione ha riguardato n. {numero(n, 0)} dipendenti, sulla base dei dati forniti dagli uffici "
+          f"{soggetto} (codice, età, sesso, anzianità, orizzonte futuro di servizio, categoria, retribuzione annua, "
+          f"fondo TFR contabile e aliquota di adesione alla previdenza complementare)."),
+    ]
+    righe = [["Società", "N.", "Età media", "Anzianità media", "Retribuzione media", "TFR medio", "TFR totale"]]
+    gruppi = {}
+    for e in dip:
+        gruppi.setdefault(e.azienda, []).append(e)
+    chiavi = sorted(gruppi) + ([] if una else [0])
+    for k in chiavi:
+        g = dip if k == 0 else gruppi[k]
+        righe.append([_nome(r, k) if k else "Totale", numero(len(g), 0), numero(np.mean([e.eta for e in g]), 1),
+                      numero(np.mean([e.anzianita for e in g]), 1), euro(np.mean([e.salario for e in g])),
+                      euro(np.mean([e.tfr for e in g])), euro(sum(e.tfr for e in g))])
+    out += [T(righe, [4.6, 1.2, 1.6, 2.0, 2.6, 2.3, 2.7], grassetto=[] if una else [len(righe) - 1]),
+            D("Tabella", "Caratteristiche del collettivo")]
+    m = np.zeros((len(CLASSI_ETA), len(CLASSI_ANZ)))
+    for e in dip:
+        i = next(i for i, c in enumerate(CLASSI_ETA) if c[0] <= e.eta <= c[1])
+        j = next(j for j, c in enumerate(CLASSI_ANZ) if c[0] <= e.anzianita <= c[1])
+        m[i, j] += 1
+    righe = [["Età \\ Anzianità"] + [c[2] for c in CLASSI_ANZ] + ["Totale"]]
+    for i, c in enumerate(CLASSI_ETA):
+        righe.append([c[2]] + [numero(x, 0) if x else "-" for x in m[i]] + [numero(m[i].sum(), 0)])
+    righe.append(["Totale"] + [numero(x, 0) for x in m.sum(axis=0)] + [numero(m.sum(), 0)])
+    out += [T(righe, [2.9] + [1.75] * len(CLASSI_ANZ) + [1.85], grassetto=[len(righe) - 1], allinea=["l"] + ["c"] * 8),
+            D("Tabella", "Distribuzione dei dipendenti per età e anzianità di servizio")]
+
+    # 5. risultati
+    out += [H1("Risultati della valutazione"),
+            P(f"Applicando il modello alle basi tecniche descritte, la passività IAS 19 (DBO) al {dv_data} risulta "
+              f"pari a {euro(dbo)} euro, a fronte di un fondo contabile (CCP) di {euro(t.ccp)} euro "
+              f"(rapporto DBO/CCP {pct(dbo / t.ccp) if t.ccp else '-'}).")]
+    for k in societa:
+        x, d = r.res[k], r.csl[k]
+        voci = [("Current Concern Provision", "CCP", x.ccp), ("Differenziale di valutazione", "DW", x.dw),
+                ("Past Service Liability", "PSL", x.psl), ("CSL: rivalutazione e anticipazioni", "DC-R/A", d["DC-R/A"]),
+                ("CSL: inflazione", "DC-Inf", d["DC-Inf"]), ("CSL: dinamica salariale", "DC-Sal", d["DC-Sal"]),
+                ("Current Service Liability", "CSL", x.csl), ("Defined Benefit Obligation", "DBO", x.dbo_metodo(r.metodo))]
+        righe = [["Voce", "Sigla", "Importo", "Media per dipendente", "Su CCP"]]
+        for nome, sigla, v in voci:
+            righe.append([nome, sigla, euro(v), euro(v / x.n) if x.n else "-", pct(v / x.ccp) if x.ccp else "-"])
+        if not una:
+            out.append(H2(_nome(r, k)))
+        out += [T(righe, [6.0, 1.8, 3.3, 3.3, 2.6], grassetto=[3, 7, 8], allinea=["l", "c", "r", "r", "r"]),
+                D("Tabella", f"Scheda di valutazione – {_nome(r, k)}")]
+    out.append(P("Le componenti DC-R/A, DC-Inf e DC-Sal scompongono la CSL tra effetto della rivalutazione e delle "
+                 "anticipazioni, dell'inflazione e della dinamica salariale."))
+    if not r.movimenti:
+        out.append(P("In assenza di un termine di raffronto (valutazione precedente con la relativa passività di "
+                     "apertura e le relative basi tecniche) non sono determinati l'interest cost (Net Interest "
+                     "Expense), gli utili e le perdite attuariali del periodo e la riconciliazione della passività "
+                     "(§140-141). Tali componenti potranno essere determinate a partire dalla prossima valutazione, "
+                     "assumendo la presente come valutazione di apertura."))
+    out += [dc.immagine(_grafico(r, societa[0] if una else 0), 15.0),
+            D("Figura", "Andamento prospettico del fondo TFR e delle variazioni periodiche")]
+
+    # 6. duration, service cost, erogazioni
+    out += [H1("Duration, service cost ed erogazioni attese"),
+            P(f"La duration media finanziaria della passività è pari a {numero(t.duration, 1)} anni. La tabella "
+              "riporta inoltre il service cost atteso per l'esercizio successivo (nullo per le società con almeno "
+              "50 dipendenti) e le erogazioni attese, in valore nominale, per anno di pagamento (importi in euro).")]
+    righe = [["Società", "Duration (anni)", "Service cost pro futuro", "Erogazioni anno 1", "Erogazioni anni 2-5",
+              "Erogazioni anni 6-10", "Erogazioni oltre 10 anni"]]
+    for k in ([0] + [k for k in societa if k]) if not una else societa:
+        x = r.res[k]
+        p = x.per_anno["pagamenti"]
+        sc = x.sc_fin if r.metodo == "financial" else x.sc_lin
+        righe.append([_nome(r, k) if k or una else "Totale", numero(x.duration, 1), euro(sc, 0), euro(float(p[0]), 0),
+                      euro(float(p[1:5].sum()), 0), euro(float(p[5:10].sum()), 0), euro(float(p[10:].sum()), 0)])
+    out += [T(righe, [3.9, 1.9, 2.3, 2.2, 2.2, 2.2, 2.3], grassetto=[] if una else [1], dimensione=7.5),
+            D("Tabella", "Duration, service cost pro futuro ed erogazioni attese")]
+
+    # 7. sensitivity
+    out += [H1("Analisi di sensitività"),
+            P("Come richiesto dal §145 dello IAS 19, si riporta l'effetto sulla passività di variazioni "
+              "ragionevolmente possibili delle ipotesi principali, ciascuna considerata separatamente a parità delle "
+              "altre. La variazione dell'inflazione si riflette sulla rivalutazione del TFR e sulle retribuzioni "
+              "nominali; la variazione del turnover è applicata in valore assoluto alle frequenze di dimissione.")]
+    if r.sens_assoluta:
+        righe = [["Ipotesi", "DBO", "Variazione", "Variazione %"], ["Valutazione base", euro(dbo), "-", "-"]]
+        for nome, v in r.sens_assoluta.items():
+            x = v.get(0, 0.0)
+            righe.append([_it(nome), euro(x), euro(x - dbo), pct((x - dbo) / dbo) if dbo else "-"])
+        out += [T(righe, [6.4, 3.6, 3.6, 3.4], grassetto=[1]),
+                D("Tabella", f"Sensitività della passività {soggetto} alle ipotesi principali")]
+    g = r.sens.get(0)
+    if g is not None:
+        etich = ["-10%", "base", "+10%"]
+        righe = [["Inflazione \\ Attualizzazione"] + [f"Attualizzazione {e}" for e in etich]]
+        for i in range(3):
+            righe.append([f"Inflazione {etich[i]}"] + [euro(float(g[i][j])) for j in range(3)])
+        out += [P("Si riporta infine la passività ricalcolata con variazioni relative del 10% dei tassi di "
+                  "inflazione e di attualizzazione:"),
+                T(righe, [5.0, 4.0, 4.0, 4.0], grassetto=[2]),
+                D("Tabella", "Sensitività a variazioni relative del 10% di inflazione e attualizzazione")]
+
+    # 8. conclusioni
+    out += [H1("Conclusioni"),
+            P(f"La valutazione è stata condotta secondo i principi e i criteri dello IAS 19, verificando la "
+              f"correttezza delle basi tecniche e la ragionevolezza delle stime. La passività per Trattamento di "
+              f"Fine Rapporto {soggetto} al {dv_data} è pari a {euro(dbo)} euro, con una duration di "
+              f"{numero(t.duration, 1)} anni. Il dettaglio dei risultati per dipendente è disponibile nel file dei "
+              f"risultati della valutazione.")]
+    dc.salva(out)
