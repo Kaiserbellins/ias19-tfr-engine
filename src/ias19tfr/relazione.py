@@ -607,7 +607,7 @@ def _sfondo(cell, colore: str) -> None:
 # ---------------------------------------------------------------- contenuti
 
 def _nome(r: DatiRelazione, k: int) -> str:
-    if k == 0:
+    if k == 0 or r.una_societa:
         return r.cliente
     return r.dv.aziende[k].nome if k in r.dv.aziende else f"Azienda {k}"
 
@@ -899,8 +899,6 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
 
     # duration, service cost, erogazioni
     out.append(_paragrafo(h2, [("Duration, service cost e erogazioni attese", None)]))
-    if r.sintetica:
-        out += _duration(r, cb, corpo, didasc)
     chi = "" if r.una_societa else ", per ciascuna società,"
     out.append(_paragrafo(corpo, [(
         f"La tabella seguente riporta{chi} la duration media finanziaria della passività, il "
@@ -918,30 +916,6 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
     out.append(cb.tabella(righe, [3.8, 1.5, 2.0, 2.0, 2.0, 2.0, 2.1], grassetto_righe=[1], dimensione=7))
     out.append(_didascalia(didasc, "Duration, service cost pro futuro ed erogazioni attese"
                            + ("" if r.una_societa else " per società")))
-    return out
-
-
-def _duration(r: DatiRelazione, cb: _Costruttore, corpo, didasc) -> List:
-    """Definizione della duration e profilo annuo delle erogazioni attese (relazione sintetica)."""
-    t = r.res[0]
-    p = np.asarray(t.per_anno["pagamenti"], dtype=float)
-    pv = np.asarray(t.per_anno["pv_pagamenti"], dtype=float)
-    tot = float(pv.sum())
-    out = [_paragrafo(corpo, [(
-        "La duration della passività è calcolata come media degli anni di pagamento delle erogazioni attese, "
-        "ponderata con il loro valore attuale ottenuto dalla curva dei tassi di attualizzazione utilizzata "
-        "nella valutazione (duration di Macaulay): D = Σ t · VA(Et) / Σ VA(Et), dove Et sono le erogazioni "
-        "attese nell'anno t per uscite per dimissioni, pensionamento, decesso e anticipazioni. Essa misura "
-        f"la scadenza media dell'obbligazione ed è pari a {numero(t.duration, 1)} anni. Il profilo delle "
-        "erogazioni attese è il seguente (importi in euro):", None)])]
-    righe = [["Anno", "Erogazioni attese (nominali)", "Valore attuale", "Peso sul totale"]]
-    for i in range(10):
-        righe.append([str(i + 1), euro(float(p[i])), euro(float(pv[i])), pct(float(pv[i]) / tot) if tot else "-"])
-    righe.append(["Oltre 10", euro(float(p[10:].sum())), euro(float(pv[10:].sum())),
-                  pct(float(pv[10:].sum()) / tot) if tot else "-"])
-    righe.append(["Totale", euro(float(p.sum())), euro(tot), pct(1.0) if tot else "-"])
-    out.append(cb.tabella(righe, [2.5, 4.5, 4.0, 3.0], grassetto_righe=[len(righe) - 1]))
-    out.append(_didascalia(didasc, "Profilo temporale delle erogazioni attese e duration"))
     return out
 
 

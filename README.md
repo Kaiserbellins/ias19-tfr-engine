@@ -49,7 +49,7 @@ restano quelli del modello). Vengono rigenerati dai risultati:
 - allegati: scheda di valutazione e grafico prospettico per ogni società, griglie di sensitivity.
 
 Con `sintetica: true` nella sezione `relazione` si ottiene una relazione riassuntiva (metodologia, basi
-tecniche, risultati, duration con profilo annuo delle erogazioni): senza valutazione precedente vengono
+tecniche, risultati, duration): senza valutazione precedente vengono
 omessi rilevazione contabile, interest cost e utili/perdite attuariali, con una nota che lo spiega.
 Con una sola società il totale non viene ripetuto e i riferimenti al Gruppo diventano alla Società.
 La sezione `dati` accetta anche `formato: unico` (in tal caso `ipotesi` non serve).
