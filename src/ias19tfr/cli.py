@@ -23,6 +23,9 @@ Esempio di valutazione.yaml (vedi esempi/valutazione_esempio.yaml):
       uscita: "Relazione IAS19 2026_09.docx"
       cliente: "Garofalo Healthcare S.p.A."            # default: parole chiave del modello
       categorie: {1: "Dirigenti", 2: "Quadri", 3: "Impiegati"}   # nomi dei codici carriera
+      sintetica: false                 # true: relazione riassuntiva (metodologia, basi tecniche, duration)
+
+Con `dati: {file: ..., formato: unico}` dati e basi tecniche stanno nello stesso file e `ipotesi` non serve.
 """
 from __future__ import annotations
 
@@ -50,6 +53,8 @@ def _lista_int(s: str):
 
 def _carica_dati(spec: dict, base: Path, cfg: dict):
     f = str(base / spec["file"])
+    if spec.get("formato") == "unico":
+        return file_unico(f)[0]
     if spec.get("formato", "cliente") == "storico":
         return dati_da_foglio_storico(f)
     return dati_da_schema_cliente(
@@ -117,7 +122,12 @@ def esegui(cfg_path: str) -> int:
     base = Path(cfg_path).resolve().parent
     cfg = yaml.safe_load(Path(cfg_path).read_text(encoding="utf-8"))
     metodo = cfg.get("metodo", "financial")
-    ip = ipotesi_da_excel(str(base / cfg["ipotesi"]))
+    if cfg.get("ipotesi"):
+        ip = ipotesi_da_excel(str(base / cfg["ipotesi"]))
+    elif cfg["dati"].get("formato") == "unico":
+        ip = file_unico(str(base / cfg["dati"]["file"]))[1]
+    else:
+        raise SystemExit("manca 'ipotesi' (obbligatoria salvo dati in formato unico)")
     dv = _carica_dati(cfg["dati"], base, cfg)
     for w in dv.avvisi:
         print("AVVISO:", w, file=sys.stderr)
@@ -144,7 +154,8 @@ def esegui(cfg_path: str) -> int:
             sens=sens, ip=ip, metodo=metodo, movimenti=mov, sens_assoluta=sa,
             data_precedente=_data(prec["data"]) if prec else None, ip_precedente=ip_prev, trasferimenti=tr,
             categorie={int(k): str(v) for k, v in (rel.get("categorie") or {}).items()},
-            data_emissione=_data(rel["data_emissione"]) if rel.get("data_emissione") else None)
+            data_emissione=_data(rel["data_emissione"]) if rel.get("data_emissione") else None,
+            sintetica=bool(rel.get("sintetica")))
         scrivi_relazione(modello, str(base / rel["uscita"]), dr)
         print(f"Relazione scritta in {base / rel['uscita']}")
 

@@ -79,6 +79,11 @@ class DatiRelazione:
     trasferimenti: Dict[int, float] = field(default_factory=dict)
     categorie: Dict[int, str] = field(default_factory=dict)
     data_emissione: Optional[date] = None
+    sintetica: bool = False   # relazione riassuntiva: metodologia, basi tecniche, risultati e duration
+
+    @property
+    def una_societa(self) -> bool:
+        return len([k for k in self.res if k]) == 1
 
 
 # ---------------------------------------------------------------- formati
@@ -608,7 +613,11 @@ def _nome(r: DatiRelazione, k: int) -> str:
 
 
 def _ordine(chiavi) -> List[int]:
-    return sorted(chiavi, key=lambda x: (x != 0, x))
+    """Totale (0) seguito dalle societa; con una sola societa il totale coincide e non si ripete."""
+    k = sorted(chiavi, key=lambda x: (x != 0, x))
+    if 0 in k and len(k) == 2:
+        k.remove(0)
+    return k
 
 
 def _categorie_usate(r: DatiRelazione) -> List[int]:
@@ -793,10 +802,18 @@ def _tabella_scomposizione(r: DatiRelazione, cb: _Costruttore):
 
 def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> List:
     out = [_paragrafo(h1, [("Informativa aggiuntiva ai sensi dello IAS 19", None)])]
-    out.append(_paragrafo(corpo, [(
-        "Si riportano di seguito le informazioni integrative richieste dai paragrafi 135-147 del principio "
-        "IAS 19, riferite al Gruppo nel suo complesso. Il dettaglio per società è riportato nelle tabelle "
-        "seguenti e nel file dei risultati della valutazione.", None)]))
+    soggetto = "della Società" if r.una_societa else "del Gruppo"
+    if r.una_societa:
+        intro = ("Si riportano di seguito le informazioni integrative richieste dai paragrafi 135-147 del principio "
+                 "IAS 19. Il dettaglio per dipendente è riportato nel file dei risultati della valutazione.")
+    else:
+        intro = ("Si riportano di seguito le informazioni integrative richieste dai paragrafi 135-147 del principio "
+                 "IAS 19, riferite al Gruppo nel suo complesso. Il dettaglio per società è riportato nelle tabelle "
+                 "seguenti e nel file dei risultati della valutazione.")
+    if r.sintetica and not r.movimenti:
+        intro += (" In assenza di una valutazione precedente non è presentata la riconciliazione della passività "
+                  "tra inizio e fine periodo (§140-141).")
+    out.append(_paragrafo(corpo, [(intro, None)]))
     t = r.res[0]
     dbo = t.dbo_metodo(r.metodo)
     dc = data_lunga(r.data_valutazione)
@@ -832,7 +849,7 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
                   ["(Utili)/perdite attuariali da esperienza", euro(-m.utile_esperienza)],
                   [f"Passività (DBO) al {dc}", euro(m.dbo_chiusura)]]
         out.append(cb.tabella(righe, [10.0, 4.0], grassetto_righe=[1, len(righe) - 1]))
-        out.append(_didascalia(didasc, "Riconciliazione della passività del Gruppo"))
+        out.append(_didascalia(didasc, f"Riconciliazione della passività {soggetto}"))
 
     # ipotesi principali
     fin = r.ip.finanziarie
@@ -857,7 +874,8 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
                 v = dati[(1, p)][ETA_INGRESSO + 1:66]
                 s = pct(float(v[0])) if np.allclose(v, v[0]) else f"da {pct(float(v.min()))} a {pct(float(v.max()))} per età"
                 gruppi.setdefault(s, []).append(p)
-            righe.append([nome, "; ".join(f"{s} (categorie {', '.join(map(str, ps))})" for s, ps in gruppi.items())])
+            righe.append([nome, "; ".join(f"{s} (categori{'a' if len(ps) == 1 else 'e'} {', '.join(map(str, ps))})"
+                                          for s, ps in gruppi.items())])
         righe.append(["Mortalità", "tavola RG48 della Ragioneria Generale dello Stato"])
     righe.append(["Duration media della passività", f"{numero(t.duration, 1)} anni"])
     out.append(cb.tabella(righe, [6.0, 9.0], allinea=["l", "l"]))
@@ -877,12 +895,15 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
             x = v.get(0, 0.0)
             righe.append([_it(nome), euro(x), euro(x - dbo), pct((x - dbo) / dbo) if dbo else "-"])
         out.append(cb.tabella(righe, [6.6, 3.2, 3.0, 2.2], grassetto_righe=[1]))
-        out.append(_didascalia(didasc, "Sensitività della passività del Gruppo alle ipotesi principali"))
+        out.append(_didascalia(didasc, f"Sensitività della passività {soggetto} alle ipotesi principali"))
 
     # duration, service cost, erogazioni
     out.append(_paragrafo(h2, [("Duration, service cost e erogazioni attese", None)]))
+    if r.sintetica:
+        out += _duration(r, cb, corpo, didasc)
+    chi = "" if r.una_societa else ", per ciascuna società,"
     out.append(_paragrafo(corpo, [(
-        "La tabella seguente riporta, per ciascuna società, la duration media finanziaria della passività, il "
+        f"La tabella seguente riporta{chi} la duration media finanziaria della passività, il "
         "service cost atteso per l'esercizio successivo (nullo per le società con almeno 50 dipendenti, i cui "
         "accantonamenti sono versati al Fondo di Tesoreria INPS o alla previdenza complementare) e le "
         "erogazioni attese, in valore nominale, per anno di pagamento (importi in euro).", None)]))
@@ -895,7 +916,32 @@ def _informativa(r: DatiRelazione, cb: _Costruttore, h1, h2, corpo, didasc) -> L
         righe.append([_nome(r, k), numero(x.duration, 1), euro(sc, 0), euro(float(p[0]), 0),
                       euro(float(p[1:5].sum()), 0), euro(float(p[5:10].sum()), 0), euro(float(p[10:].sum()), 0)])
     out.append(cb.tabella(righe, [3.8, 1.5, 2.0, 2.0, 2.0, 2.0, 2.1], grassetto_righe=[1], dimensione=7))
-    out.append(_didascalia(didasc, "Duration, service cost pro futuro ed erogazioni attese per società"))
+    out.append(_didascalia(didasc, "Duration, service cost pro futuro ed erogazioni attese"
+                           + ("" if r.una_societa else " per società")))
+    return out
+
+
+def _duration(r: DatiRelazione, cb: _Costruttore, corpo, didasc) -> List:
+    """Definizione della duration e profilo annuo delle erogazioni attese (relazione sintetica)."""
+    t = r.res[0]
+    p = np.asarray(t.per_anno["pagamenti"], dtype=float)
+    pv = np.asarray(t.per_anno["pv_pagamenti"], dtype=float)
+    tot = float(pv.sum())
+    out = [_paragrafo(corpo, [(
+        "La duration della passività è calcolata come media degli anni di pagamento delle erogazioni attese, "
+        "ponderata con il loro valore attuale ottenuto dalla curva dei tassi di attualizzazione utilizzata "
+        "nella valutazione (duration di Macaulay): D = Σ t · VA(Et) / Σ VA(Et), dove Et sono le erogazioni "
+        "attese nell'anno t per uscite per dimissioni, pensionamento, decesso e anticipazioni. Essa misura "
+        f"la scadenza media dell'obbligazione ed è pari a {numero(t.duration, 1)} anni. Il profilo delle "
+        "erogazioni attese è il seguente (importi in euro):", None)])]
+    righe = [["Anno", "Erogazioni attese (nominali)", "Valore attuale", "Peso sul totale"]]
+    for i in range(10):
+        righe.append([str(i + 1), euro(float(p[i])), euro(float(pv[i])), pct(float(pv[i]) / tot) if tot else "-"])
+    righe.append(["Oltre 10", euro(float(p[10:].sum())), euro(float(pv[10:].sum())),
+                  pct(float(pv[10:].sum()) / tot) if tot else "-"])
+    righe.append(["Totale", euro(float(p.sum())), euro(tot), pct(1.0) if tot else "-"])
+    out.append(cb.tabella(righe, [2.5, 4.5, 4.0, 3.0], grassetto_righe=[len(righe) - 1]))
+    out.append(_didascalia(didasc, "Profilo temporale delle erogazioni attese e duration"))
     return out
 
 
@@ -1123,6 +1169,23 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
         "tassi": per_didascalia("Tassi annui di inflazione"),
     }
     _tabelle_ipotesi(r, {k: v for k, v in tabelle.items() if v is not None})
+    if r.sintetica:
+        # le tavole di permanenza per le tre cause sono derivate da RG48 e frequenze: non si riportano
+        for k in ("lx_m", "lx_f"):
+            tb = tabelle.get(k)
+            if tb is None:
+                continue
+            cap = tb.getnext()
+            while cap is not None and not (_e_p(cap) and _testo(cap).strip().startswith("Tabella")):
+                cap = cap.getnext()
+            prima = tb.getprevious()
+            _rimuovi(tb)
+            if cap is not None:
+                _rimuovi(cap)
+            if prima is not None and _e_p(prima) and not _testo(prima).strip() \
+                    and not prima.findall(".//" + qn("w:drawing")):
+                _rimuovi(prima)
+        paragrafi = paragrafi_corpo()
 
     # --- incrementi salariali per categoria
     cat_par = [p for p in paragrafi if _stile(p) == "Paragrafoelenco" and _testo(p).startswith("Categoria")]
@@ -1144,12 +1207,26 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
             if m:
                 _sostituisci(p, m.group(0), f"n. {numero(n_tot, 0)} dipendenti")
     soc_par = [p for p in paragrafi if re.search(r"dipendenti n\. \d+$", _testo(p).strip())]
+    if r.una_societa:
+        for p in paragrafi:
+            for vecchio, nuovo in (("della Società e delle sue controllate", "della Società"),
+                                   (" e delle sue controllate", ""),
+                                   (" del Gruppo, suddivisi nelle seguenti società:", ".")):
+                _sostituisci(p, vecchio, nuovo)
+        for p in soc_par:
+            _rimuovi(p)
+        soc_par = []
     if soc_par:
         nuovi = [_paragrafo(soc_par[0], [(f"{_nome(r, k)}\t\t\tdipendenti n. {numero(r.res[k].n, 0)}", None)])
                  for k in sorted(k for k in r.res if k)]
         _inserisci_dopo(soc_par[-1], nuovi)
         for p in soc_par:
             _rimuovi(p)
+
+    if r.una_societa:
+        for p in body.iter(qn("w:p")):
+            _sostituisci(p, "della Società e delle sue controllate", "della Società")
+            _sostituisci(p, " e delle sue controllate", "")
 
     # --- caratteristiche del collettivo
     ancora = next((p for p in paragrafi if _testo(p).startswith("Al fine di esaminare la struttura")), None)
@@ -1158,6 +1235,21 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
 
     # --- definizione degli utili/perdite attuariali dopo il NIE
     nie = next((p for p in paragrafi if _testo(p).startswith("Net Interest Expense")), None)
+    if r.sintetica and not r.movimenti:
+        if nie is not None:
+            _rimuovi(nie)
+            nie = None
+        # rilevazione contabile (conto economico e stato patrimoniale): fino alle conclusioni
+        rc = next((p for p in paragrafi if _testo(p).strip().endswith("Rilevazione contabile")), None)
+        concl = next((p for p in paragrafi if _testo(p).strip().startswith("La valutazione attuariale e conclusioni")),
+                     None)
+        if rc is not None and concl is not None:
+            el = rc
+            while el is not None and el is not concl:
+                nxt = el.getnext()
+                _rimuovi(el)
+                el = nxt
+        paragrafi = paragrafi_corpo()
     if nie is not None:
         _inserisci_dopo(nie, [_paragrafo(nie, [
             ("Utili e perdite attuariali: ", None),
@@ -1178,6 +1270,16 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
     else:
         didasc_t.addprevious(t7)
     ultimo = didasc_t
+    if r.sintetica and not r.movimenti:
+        ultimo = _inserisci_dopo(ultimo, [
+            OxmlElement("w:p"),
+            _paragrafo(corpo, [(
+                "In assenza di un termine di raffronto (valutazione precedente con la relativa passività di apertura "
+                "e le relative basi tecniche) non sono stati determinati l'interest cost (Net Interest Expense) e "
+                "gli utili e le perdite attuariali del periodo, né la loro scomposizione tra esperienza, ipotesi "
+                "demografiche e ipotesi finanziarie. Tali componenti potranno essere determinate a partire dalla "
+                "prossima valutazione, assumendo la presente come valutazione di apertura.", None)]),
+        ])
     if r.movimenti:
         ultimo = _inserisci_dopo(ultimo, [
             OxmlElement("w:p"),
@@ -1261,7 +1363,7 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
                           _didascalia(proto_didasc_t, f"Sensitività (valori assoluti) – {nome}"),
                           OxmlElement("w:p"), _tabella_sensitivity(r, k, cb, True),
                           _didascalia(proto_didasc_t, f"Sensitività (valori relativi) – {nome}")]
-            if r.sens_assoluta:
+            if r.sens_assoluta and not r.una_societa:
                 nuovi += [_interruzione_pagina(), _paragrafo(corpo, [(
                     "La tabella seguente riporta, per ciascuna società, la passività ricalcolata con variazioni "
                     "assolute delle ipotesi principali (tassi di attualizzazione e di inflazione, frequenze di "
