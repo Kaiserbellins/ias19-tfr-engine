@@ -198,21 +198,31 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
     out += [dc.immagine(_grafico(r, societa[0] if una else 0), 15.0),
             D("Figura", "Andamento prospettico del fondo TFR e delle variazioni periodiche")]
 
-    # 6. duration, service cost, erogazioni
-    out += [H1("Duration, service cost ed erogazioni attese"),
-            P(f"La duration media finanziaria della passività è pari a {numero(t.duration, 1)} anni. La tabella "
-              "riporta inoltre il service cost atteso per l'esercizio successivo (nullo per le società con almeno "
-              "50 dipendenti) e le erogazioni attese, in valore nominale, per anno di pagamento (importi in euro).")]
-    righe = [["Società", "Duration (anni)", "Service cost pro futuro", "Erogazioni anno 1", "Erogazioni anni 2-5",
-              "Erogazioni anni 6-10", "Erogazioni oltre 10 anni"]]
-    for k in ([0] + [k for k in societa if k]) if not una else societa:
-        x = r.res[k]
-        p = x.per_anno["pagamenti"]
-        sc = x.sc_fin if r.metodo == "financial" else x.sc_lin
-        righe.append([_nome(r, k) if k or una else "Totale", numero(x.duration, 1), euro(sc, 0), euro(float(p[0]), 0),
-                      euro(float(p[1:5].sum()), 0), euro(float(p[5:10].sum()), 0), euro(float(p[10:].sum()), 0)])
-    out += [T(righe, [3.9, 1.9, 2.3, 2.2, 2.2, 2.2, 2.3], grassetto=[] if una else [1], dimensione=7.5),
-            D("Tabella", "Duration, service cost pro futuro ed erogazioni attese")]
+    # 6. duration, service cost, ripartizione temporale della DBO
+    sc_tot = t.sc_fin if r.metodo == "financial" else t.sc_lin
+    pa = t.per_anno
+    psl_t = np.asarray(pa["w2"], dtype=float)
+    csl_t = np.asarray(pa["c2"], dtype=float) - np.asarray(pa["c1"], dtype=float)
+    dbo_t = psl_t + csl_t
+    fasce = [("Anno 1", slice(0, 1)), ("Anni 2-5", slice(1, 5)), ("Anni 6-10", slice(5, 10)),
+             ("Oltre 10 anni", slice(10, None))]
+    out += [H1("Duration, service cost e ripartizione temporale della passività"),
+            P(f"La duration media finanziaria della passività è pari a {numero(t.duration, 1)} anni. Il service cost "
+              f"atteso per l'esercizio successivo (service cost pro futuro) è pari a {euro(sc_tot)} euro."),
+            P("La tabella seguente ripartisce la passività per epoca di uscita prevista dei dipendenti: per ciascuna "
+              "fascia è riportato il valore attuale alla data di valutazione della quota di PSL e di CSL attribuibile "
+              "alle uscite attese in quella fascia, così che la somma delle fasce restituisce la DBO (importi in euro).")]
+    righe = [["Epoca di uscita", "PSL", "CSL", "DBO", "Quota della DBO"]]
+    for nome, sl in fasce:
+        d = float(dbo_t[sl].sum())
+        righe.append([nome, euro(float(psl_t[sl].sum())), euro(float(csl_t[sl].sum())), euro(d),
+                      pct(d / dbo) if dbo else "-"])
+    righe.append(["Totale", euro(float(psl_t.sum())), euro(float(csl_t.sum())), euro(float(dbo_t.sum())),
+                  pct(float(dbo_t.sum()) / dbo) if dbo else "-"])
+    out += [T(righe, [4.4, 3.2, 3.2, 3.2, 3.0], grassetto=[len(righe) - 1]),
+            D("Tabella", "Ripartizione della passività per epoca di uscita"),
+            P("I valori negativi della CSL nelle fasce più lontane derivano dal fatto che le quote future, versate "
+              "al fondo, sono rivalutate a un tasso inferiore a quello di attualizzazione.")]
 
     # 7. sensitivity
     out += [H1("Analisi di sensitività"),
