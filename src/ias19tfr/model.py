@@ -147,9 +147,14 @@ class Risultato:
 
     @property
     def duration(self) -> float:
-        pv = self.per_anno["pv_pagamenti"]
-        tot = pv.sum()
-        return float((np.arange(1, N_ANNI + 1) * pv).sum() / tot) if tot else 0.0
+        """Duration di Macaulay della DBO: anni di uscita pesati con la quota di DBO (PSL + CSL) attribuita a ciascuno.
+
+        I pesi sommano alla DBO; le quote di TFR future non ancora maturate non entrano nel calcolo.
+        """
+        pa = self.per_anno
+        pesi = pa["w2"] + pa["c2"] - pa["c1"]
+        tot = pesi.sum()
+        return float((np.arange(1, N_ANNI + 1) * pesi).sum() / tot) if tot else 0.0
 
     def aggiungi(self, f: Flussi, tfr: float) -> None:
         t = len(f.w1)

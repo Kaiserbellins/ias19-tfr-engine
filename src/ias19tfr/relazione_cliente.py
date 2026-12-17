@@ -207,8 +207,10 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
     fasce = [("Anno 1", slice(0, 1)), ("Anni 2-5", slice(1, 5)), ("Anni 6-10", slice(5, 10)),
              ("Oltre 10 anni", slice(10, None))]
     out += [H1("Duration, service cost e ripartizione temporale della passività"),
-            P(f"La duration media finanziaria della passività è pari a {numero(t.duration, 1)} anni. Il service cost "
-              f"atteso per l'esercizio successivo (service cost pro futuro) è pari a {euro(sc_tot)} euro."),
+            P(f"La duration della passività è pari a {numero(t.duration, 1)} anni. È calcolata come media degli anni "
+              f"di uscita ponderata con la quota di DBO attribuita a ciascun anno (duration di Macaulay), con le "
+              f"stesse quote riportate per fasce nella tabella seguente. Il service cost atteso per l'esercizio "
+              f"successivo (service cost pro futuro) è pari a {euro(sc_tot)} euro."),
             P("La tabella seguente ripartisce la passività per epoca di uscita prevista dei dipendenti: per ciascuna "
               "fascia è riportato il valore attuale alla data di valutazione della quota di PSL e di CSL attribuibile "
               "alle uscite attese in quella fascia, così che la somma delle fasce restituisce la DBO (importi in euro).")]

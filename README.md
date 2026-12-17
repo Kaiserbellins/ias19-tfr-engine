@@ -5,7 +5,7 @@ Motore Python per la valutazione IAS 19 del Trattamento di Fine Rapporto (art. 2
 - **Metodo principale:** Financial proration (DBO = W̃ + (C̃ − C)), con anticipazioni come uscita finanziaria.
 - **Metodo alternativo:** linear proration (PUCM classico, pro-rata anzianità pregressa / totale).
 - **Output:** CCP, DW, PSL, CSL e la sua scomposizione (DC-R/A, DC-Inf, DC-Sal), DBO, service cost
-  pro futuro, duration, erogazioni attese per anno, sensitivity.
+  pro futuro, duration (Macaulay sulle quote di DBO per anno di uscita), erogazioni attese per anno, sensitivity.
 - **Curva dei tassi:** parametri Svensson BCE della curva AAA convertiti in forward annui.
 - **Movimentazione:** DBO di apertura, service cost contabile, interest cost (forward anno 1 della
   valutazione precedente × giorni/365), variazioni del fondo, utili/perdite scomposti in esperienza,
