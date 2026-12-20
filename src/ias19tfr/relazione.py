@@ -1079,6 +1079,22 @@ def _tabella_prima_di(didascalia):
     return el
 
 
+FASCE_DBO = (("1 year", slice(0, 1)), ("2-3 years", slice(1, 3)), ("4-5 years", slice(3, 5)),
+             ("Over 5 years", slice(5, None)))
+
+
+def quote_dbo(x: Risultato) -> np.ndarray:
+    """Quota di DBO (PSL + CSL, valore attuale) attribuita a ciascun anno di uscita; la somma e la DBO."""
+    pa = x.per_anno
+    return np.asarray(pa["w2"], dtype=float) + np.asarray(pa["c2"], dtype=float) - np.asarray(pa["c1"], dtype=float)
+
+
+def fasce_dbo(x: Risultato) -> List[float]:
+    """DBO per fasce di epoca di uscita (1, 2-3, 4-5, oltre 5 anni) e totale."""
+    q = quote_dbo(x)
+    return [float(q[sl].sum()) for _, sl in FASCE_DBO] + [float(q.sum())]
+
+
 def _testo_movimenti(r: DatiRelazione) -> str:
     m = r.movimenti[0]
     dp = data_lunga(r.data_precedente) if r.data_precedente else "inizio periodo"
@@ -1114,29 +1130,11 @@ def _testo_movimenti(r: DatiRelazione) -> str:
 
 def _allegato_en(r: DatiRelazione, cb: "_Costruttore", body, sens_titolo) -> None:
     """Compila le tabelle IAS 19 in inglese del modello (ipotesi, sensitivity, duration, maturity)."""
-    from dataclasses import replace as _replace
-    from .engine import valuta
+    from .scenari import sensitivity_disclosure
     qn = _ns()
     fin = r.ip.finanziarie
     t0 = r.res[0]
-    dbo = t0.dbo_metodo(r.metodo)
-    dip = r.dv.dipendenti
-
-    def var(ipx):
-        return valuta(dip, ipx)[0].dbo_metodo(r.metodo) / dbo - 1.0 if dbo else 0.0
-
-    def incr(d):
-        return _replace(r.ip, finanziarie=_replace(fin, incremento_reale={p: g + d for p, g in fin.incremento_reale.items()}))
-
-    d_att, d_sal, d_turn = 0.005, 0.005, 0.05
-    sens = [
-        ("Discount rate", d_att, var(_replace(r.ip, finanziarie=fin.scala(shift_attualizzazione=d_att))),
-         var(_replace(r.ip, finanziarie=fin.scala(shift_attualizzazione=-d_att)))),
-        ("Salary growth rate", d_sal, var(incr(d_sal)), var(incr(-d_sal))),
-    ]
-    if r.ip.tavola.componenti is not None:
-        sens.append(("Withdrawn rate", d_turn, var(_replace(r.ip, tavola=r.ip.tavola.con_turnover(d_turn))),
-                     var(_replace(r.ip, tavola=r.ip.tavola.con_turnover(-d_turn)))))
+    sens = sensitivity_disclosure(r.dv.dipendenti, r.ip, r.metodo, base=t0.dbo_metodo(r.metodo))
 
     def en_pct(v, dec=2):
         return pct(v, dec)
@@ -1176,8 +1174,7 @@ def _allegato_en(r: DatiRelazione, cb: "_Costruttore", body, sens_titolo) -> Non
             tr = el.findall(qn("w:tr"))[-1]
             _testo_cella(tr.findall(qn("w:tc"))[-1], numero(t0.duration, 2))
         elif _e_tbl(el) and testo.startswith("Expected maturity"):
-            pg = t0.per_anno["pagamenti"]
-            valori = [float(pg[0]), float(pg[1:3].sum()), float(pg[3:5].sum()), float(pg[5:].sum()), float(pg.sum())]
+            valori = fasce_dbo(t0)
             tr = el.findall(qn("w:tr"))[-1]
             tcs = tr.findall(qn("w:tc"))
             for tc, v in zip(tcs[-5:], valori):

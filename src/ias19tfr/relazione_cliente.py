@@ -11,7 +11,7 @@ from typing import List
 
 import numpy as np
 
-from .relazione import (ETA_INGRESSO, CLASSI_ANZ, CLASSI_ETA, DatiRelazione, _categorie_usate, _descrivi_serie, _grafico, _it,
+from .relazione import (FASCE_DBO, _testo_movimenti, quote_dbo, ETA_INGRESSO, CLASSI_ANZ, CLASSI_ETA, DatiRelazione, _categorie_usate, _descrivi_serie, _grafico, _it,
                         _nome, _nome_categoria, _ordine, _tasso_equivalente, data_lunga, euro, numero, pct)
 from .template_cliente import LARGHEZZA_CM, DocumentoCliente
 
@@ -26,6 +26,14 @@ def _frequenze(r: DatiRelazione, indice: int) -> str:
             v = comp[indice][(sesso, p)][ETA_INGRESSO + 1:66]
             valori.add(pct(float(v[0])) if np.allclose(v, v[0]) else f"da {pct(float(v.min()))} a {pct(float(v.max()))}")
     return "; ".join(sorted(valori))
+
+
+def _solo_attualizzazione(r: DatiRelazione) -> bool:
+    if not r.ip_precedente:
+        return False
+    f0, f1 = r.ip_precedente.finanziarie, r.ip.finanziarie
+    return bool(np.allclose(f0.inflazione, f1.inflazione)
+                and all(np.allclose(f0.incremento_reale[p], f1.incremento_reale[p]) for p in f1.incremento_reale))
 
 
 def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore: str = "",
@@ -59,7 +67,11 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
           "dei calcoli e la certificazione attuariale dei risultati."),
         P("La presente relazione espone sinteticamente la metodologia, le basi tecniche, i risultati e la duration "
           "della passività. Trattandosi di una valutazione priva di un termine di raffronto (valutazione "
-          "precedente), non sono determinati l'interest cost e gli utili e le perdite attuariali del periodo."),
+          "precedente), non sono determinati l'interest cost e gli utili e le perdite attuariali del periodo.")
+        if not r.movimenti else
+        P(f"La presente relazione espone la metodologia, le basi tecniche, i risultati, la movimentazione della "
+          f"passività rispetto alla valutazione al {data_lunga(r.data_precedente)} con la scomposizione degli utili "
+          f"e delle perdite attuariali, l'analisi di sensitività e la duration della passività."),
     ]
 
     # 2. metodologia
@@ -127,14 +139,28 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
     ]
     anni = [1, 2, 3, 4, 5, 10, 15, 20, 30, 40, 50]
     riv = fin.tasso_rivalutazione()
-    out += [
-        P("Si riportano i tassi annui utilizzati per alcune scadenze:"),
-        T([["Anno", "Inflazione", "Rivalutazione TFR", "Attualizzazione"]]
-          + [[str(a), pct(float(fin.inflazione[a - 1]), 2), pct(float(riv[a - 1]), 4),
-              pct(float(fin.attualizzazione[a - 1]), 4)] for a in anni if a <= len(fin.attualizzazione)],
-          [2.5, 3.5, 3.5, 3.5], allinea=["c", "r", "r", "r"]),
-        D("Tabella", "Tassi annui di inflazione, rivalutazione e attualizzazione"),
-    ]
+    fin0 = r.ip_precedente.finanziarie if (r.movimenti and r.ip_precedente) else None
+    if fin0 is None:
+        out += [
+            P("Si riportano i tassi annui utilizzati per alcune scadenze:"),
+            T([["Anno", "Inflazione", "Rivalutazione TFR", "Attualizzazione"]]
+              + [[str(a), pct(float(fin.inflazione[a - 1]), 2), pct(float(riv[a - 1]), 4),
+                  pct(float(fin.attualizzazione[a - 1]), 4)] for a in anni if a <= len(fin.attualizzazione)],
+              [2.5, 3.5, 3.5, 3.5], allinea=["c", "r", "r", "r"]),
+            D("Tabella", "Tassi annui di inflazione, rivalutazione e attualizzazione"),
+        ]
+    else:
+        dp = r.data_precedente.strftime("%d/%m/%Y")
+        out += [
+            P(f"Si riportano i tassi annui utilizzati per alcune scadenze, con il confronto dei tassi di "
+              f"attualizzazione della valutazione precedente al {dp}:"),
+            T([["Anno", "Inflazione", "Rivalutazione TFR", f"Attualizzazione {dc_}", f"Attualizzazione {dp}"]]
+              + [[str(a), pct(float(fin.inflazione[a - 1]), 2), pct(float(riv[a - 1]), 4),
+                  pct(float(fin.attualizzazione[a - 1]), 4), pct(float(fin0.attualizzazione[a - 1]), 4)]
+                 for a in anni if a <= len(fin.attualizzazione)],
+              [2.0, 3.0, 3.6, 4.2, 4.2], allinea=["c", "r", "r", "r", "r"]),
+            D("Tabella", "Tassi annui di inflazione, rivalutazione e attualizzazione"),
+        ]
 
     # 4. collettivo
     dip = r.dv.dipendenti
@@ -198,41 +224,87 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
     out += [dc.immagine(_grafico(r, societa[0] if una else 0), 15.0),
             D("Figura", "Andamento prospettico del fondo TFR e delle variazioni periodiche")]
 
+    if r.movimenti:
+        m = r.movimenti[0]
+        dp = data_lunga(r.data_precedente)
+        esito = "un utile" if m.utile >= 0 else "una perdita"
+        out += [H1("Movimentazione della passività e utili/perdite attuariali"),
+                P(f"La tabella seguente riconcilia la passività al {dp} con quella al {dv_data}. Gli utili e le "
+                  f"perdite attuariali sono rilevati tra le altre componenti del conto economico complessivo "
+                  f"(§120 e §127). Nel periodo si registra {esito} attuariale di {euro(abs(m.utile))} euro.")]
+        righe = [["Voce", "Importo"],
+                 [f"Passività IAS 19 (DBO) al {dp}", euro(m.dbo_apertura)],
+                 ["Service Cost (SC)", euro(m.service_cost)],
+                 ["Net Interest Expense (NIE)", euro(m.nie)],
+                 ["Variazioni del fondo (VF)", euro(m.variazioni_fondo)],
+                 ["Passività attesa (DBO + SC + NIE + VF)", euro(m.dbo_atteso)],
+                 [f"Passività IAS 19 (DBO) al {dv_data}", euro(m.dbo_chiusura)],
+                 ["Utile/(Perdita) attuariale", euro(m.utile)]]
+        out += [T(righe, [11.0, 6.0], grassetto=[1, 6, 7]),
+                D("Tabella", "Movimentazione della passività"),
+                P("Gli utili e le perdite attuariali sono scomposti tra effetto dell'esperienza, della variazione delle "
+                  "ipotesi demografiche e della variazione delle ipotesi finanziarie (valori positivi = utili, cioè "
+                  "riduzione della passività):")]
+        righe = [["Componente", "Utile/(Perdita)"],
+                 ["Da esperienza", euro(m.utile_esperienza)],
+                 ["Da variazione delle ipotesi demografiche", euro(m.utile_demografiche)],
+                 ["Da variazione delle ipotesi finanziarie (tasso di attualizzazione)"
+                  if _solo_attualizzazione(r) else "Da variazione delle ipotesi finanziarie", euro(m.utile_finanziarie)],
+                 ["Totale utile/(perdita) attuariale", euro(m.utile)]]
+        out += [T(righe, [11.0, 6.0], grassetto=[4]),
+                D("Tabella", "Scomposizione degli utili e delle perdite attuariali"),
+                P(_testo_movimenti(r))]
+
     # 6. duration, service cost, ripartizione temporale della DBO
     sc_tot = t.sc_fin if r.metodo == "financial" else t.sc_lin
     pa = t.per_anno
     psl_t = np.asarray(pa["w2"], dtype=float)
     csl_t = np.asarray(pa["c2"], dtype=float) - np.asarray(pa["c1"], dtype=float)
     dbo_t = psl_t + csl_t
-    fasce = [("Anno 1", slice(0, 1)), ("Anni 2-5", slice(1, 5)), ("Anni 6-10", slice(5, 10)),
-             ("Oltre 10 anni", slice(10, None))]
+    fasce = [("Anno 1", slice(0, 1)), ("Anni 2-3", slice(1, 3)), ("Anni 4-5", slice(3, 5)),
+             ("Oltre 5 anni", slice(5, None))]
     out += [H1("Duration, service cost e ripartizione temporale della passività"),
-            P(f"La duration della passività è pari a {numero(t.duration, 1)} anni. È calcolata come media degli anni "
+            P(f"La duration della passività è pari a {numero(t.duration, 2)} anni. È calcolata come media degli anni "
               f"di uscita ponderata con la quota di DBO attribuita a ciascun anno (duration di Macaulay), con le "
               f"stesse quote riportate per fasce nella tabella seguente. Il service cost atteso per l'esercizio "
-              f"successivo (service cost pro futuro) è pari a {euro(sc_tot)} euro."),
+              f"successivo (service cost pro futuro) è "
+              + (f"pari a {euro(sc_tot)} euro." if abs(sc_tot) >= 0.005 else "nullo.")),
             P("La tabella seguente ripartisce la passività per epoca di uscita prevista dei dipendenti: per ciascuna "
               "fascia è riportato il valore attuale alla data di valutazione della quota di PSL e di CSL attribuibile "
-              "alle uscite attese in quella fascia, così che la somma delle fasce restituisce la DBO (importi in euro).")]
-    righe = [["Epoca di uscita", "PSL", "CSL", "DBO", "Quota della DBO"]]
+              "alle uscite attese in quella fascia, così che la somma delle fasce restituisce la DBO; nell'ultima "
+              "colonna i valori sono cumulati ai diversi tempi del prospetto (importi in euro).")]
+    righe = [["Epoca di uscita", "PSL", "CSL", "DBO", "Quota della DBO", "DBO cumulata"]]
+    cum = 0.0
     for nome, sl in fasce:
         d = float(dbo_t[sl].sum())
+        cum += d
         righe.append([nome, euro(float(psl_t[sl].sum())), euro(float(csl_t[sl].sum())), euro(d),
-                      pct(d / dbo) if dbo else "-"])
+                      pct(d / dbo) if dbo else "-", euro(cum)])
     righe.append(["Totale", euro(float(psl_t.sum())), euro(float(csl_t.sum())), euro(float(dbo_t.sum())),
-                  pct(float(dbo_t.sum()) / dbo) if dbo else "-"])
-    out += [T(righe, [4.4, 3.2, 3.2, 3.2, 3.0], grassetto=[len(righe) - 1]),
+                  pct(float(dbo_t.sum()) / dbo) if dbo else "-", ""])
+    out += [T(righe, [3.2, 2.9, 2.3, 2.9, 2.6, 3.1], grassetto=[len(righe) - 1]),
             D("Tabella", "Ripartizione della passività per epoca di uscita"),
-            P("I valori negativi della CSL nelle fasce più lontane derivano dal fatto che le quote future, versate "
-              "al fondo, sono rivalutate a un tasso inferiore a quello di attualizzazione.")]
+            ] + ([P("I valori negativi della CSL nelle fasce più lontane derivano dal fatto che le quote future, "
+                    "versate al fondo, sono rivalutate a un tasso inferiore a quello di attualizzazione.")]
+                 if float(csl_t.min()) < -0.005 else [])
 
     # 7. sensitivity
     out += [H1("Analisi di sensitività"),
             P("Come richiesto dal §145 dello IAS 19, si riporta l'effetto sulla passività di variazioni "
               "ragionevolmente possibili delle ipotesi principali, ciascuna considerata separatamente a parità delle "
-              "altre. La variazione dell'inflazione si riflette sulla rivalutazione del TFR e sulle retribuzioni "
-              "nominali; la variazione del turnover è applicata in valore assoluto alle frequenze di dimissione.")]
-    if r.sens_assoluta:
+              "altre: tasso di attualizzazione ±0,50% su tutta la curva, tasso di incremento salariale ±0,50%, "
+              "frequenze di dimissione ±5 punti percentuali.")]
+    from .scenari import sensitivity_disclosure
+    nomi_it = {"Discount rate": "Tasso di attualizzazione", "Salary growth rate": "Tasso di incremento salariale",
+               "Withdrawn rate": "Frequenza di dimissione"}
+    righe = [["Ipotesi", "Variazione", "DBO con aumento", "Effetto %", "DBO con diminuzione", "Effetto %"]]
+    for nome, d, su, giu in sensitivity_disclosure(dip, r.ip, r.metodo, base=dbo):
+        righe.append([nomi_it.get(nome, nome),
+                      "±" + numero(100 * d, 0) + " p.p." if nome == "Withdrawn rate" else "±" + numero(100 * d, 2) + "%", euro(dbo * (1 + su)), pct(su, 2),
+                      euro(dbo * (1 + giu)), pct(giu, 2)])
+    out += [T(righe, [4.2, 1.9, 3.1, 1.9, 3.1, 1.9]),
+            D("Tabella", f"Sensitività della passività {soggetto} alle ipotesi principali")]
+    if r.sens_assoluta and not r.movimenti:
         righe = [["Ipotesi", "DBO", "Variazione", "Variazione %"], ["Valutazione base", euro(dbo), "-", "-"]]
         for nome, v in r.sens_assoluta.items():
             x = v.get(0, 0.0)
@@ -255,6 +327,9 @@ def scrivi_relazione_cliente(modello: str, uscita: str, r: DatiRelazione, autore
             P(f"La valutazione è stata condotta secondo i principi e i criteri dello IAS 19, verificando la "
               f"correttezza delle basi tecniche e la ragionevolezza delle stime. La passività per Trattamento di "
               f"Fine Rapporto {soggetto} al {dv_data} è pari a {euro(dbo)} euro, con una duration di "
-              f"{numero(t.duration, 1)} anni. Il dettaglio dei risultati per dipendente è disponibile nel file dei "
+              f"{numero(t.duration, 2)} anni"
+              + (f"; la movimentazione del periodo evidenzia {'un utile' if r.movimenti[0].utile >= 0 else 'una perdita'} "
+                 f"attuariale di {euro(abs(r.movimenti[0].utile))} euro" if r.movimenti else "")
+              + f". Il dettaglio dei risultati per dipendente è disponibile nel file dei "
               f"risultati della valutazione.")]
     dc.salva(out)

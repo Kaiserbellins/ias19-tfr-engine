@@ -98,3 +98,33 @@ def curtailment(dip: Sequence[Dipendente], ip: Ipotesi, coinvolti: Iterable[int]
         return {k: r.dbo_metodo(metodo) for k, r in prima.items()}
     dopo = valuta([replace(e, fip=nuova_fip) for e in dip if e.codice in cod], ip)
     return {k: prima[k].dbo_metodo(metodo) - dopo[k].dbo_metodo(metodo) for k in prima}
+
+
+def sensitivity_disclosure(dip: Sequence[Dipendente], ip: Ipotesi, metodo: str = "financial",
+                           d_att: float = 0.005, d_sal: float = 0.005, d_turnover: float = 0.05,
+                           base: float | None = None) -> List[Tuple[str, float, float, float]]:
+    """Variazioni relative della DBO per l'informativa IAS 19 §145 (schema della relazione NH Italia).
+
+    Restituisce [(ipotesi, variazione, effetto aumento, effetto diminuzione)] con effetti relativi alla DBO:
+    tasso di attualizzazione e incremento salariale reale con variazioni assolute su tutta la curva,
+    turnover con variazione assoluta delle frequenze di dimissione.
+    """
+    def dbo(ipx):
+        return valuta(dip, ipx)[0].dbo_metodo(metodo)
+
+    fin = ip.finanziarie
+    b = base if base is not None else dbo(ip)
+
+    def rel(ipx):
+        return dbo(ipx) / b - 1.0 if b else 0.0
+
+    def incr(d):
+        return replace(ip, finanziarie=replace(fin, incremento_reale={p: g + d for p, g in fin.incremento_reale.items()}))
+
+    out = [("Discount rate", d_att, rel(replace(ip, finanziarie=fin.scala(shift_attualizzazione=d_att))),
+            rel(replace(ip, finanziarie=fin.scala(shift_attualizzazione=-d_att)))),
+           ("Salary growth rate", d_sal, rel(incr(d_sal)), rel(incr(-d_sal)))]
+    if ip.tavola.componenti is not None:
+        out.append(("Withdrawn rate", d_turnover, rel(replace(ip, tavola=ip.tavola.con_turnover(d_turnover))),
+                    rel(replace(ip, tavola=ip.tavola.con_turnover(-d_turnover)))))
+    return out
