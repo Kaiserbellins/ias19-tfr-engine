@@ -17,10 +17,12 @@ uscita: "Risultati IAS19 Jolly 2026_11.xlsx"
 relazione:
   modello: "Relazione-Cliente.docx"
   template: cliente
+  struttura: "Relazione_NHItalia_IAS19_2025_11_V1.docx"   # relazione 2025 di cui riprendere la struttura
   autore: "Giorgia Fiume"
   uscita: "Relazione IAS19 NH Italia 2026_11.docx"
   cliente: "NH Italia SpA"
-  categorie: {1: "unica"}
+  categorie: {1: "Dirigenti", 2: "Quadri", 3: "Impiegati"}
+  categorie_mostrate: [1, 2, 3]
   nota_movimenti: >-
     Le variazioni del fondo (-329.759,75 euro) corrispondono agli utilizzi del periodo comunicati dalla
     Società. Il Service Cost è nullo in quanto gli accantonamenti del periodo sono versati al Fondo di

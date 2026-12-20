@@ -162,7 +162,11 @@ def esegui(cfg_path: str) -> int:
             sintetica=bool(rel.get("sintetica")),
             categorie_mostrate=[int(x) for x in rel["categorie_mostrate"]] if rel.get("categorie_mostrate") else None,
             nota_movimenti=str(rel.get("nota_movimenti") or ""))
-        if rel.get("template") == "cliente":
+        if rel.get("template") == "cliente" and rel.get("struttura"):
+            from .relazione_cliente_storica import scrivi_relazione_cliente_storica
+            scrivi_relazione_cliente_storica(modello, str(base / rel["struttura"]), str(base / rel["uscita"]), dr,
+                                             autore=rel.get("autore", ""))
+        elif rel.get("template") == "cliente":
             from .relazione_cliente import scrivi_relazione_cliente
             scrivi_relazione_cliente(modello, str(base / rel["uscita"]), dr, autore=rel.get("autore", ""))
         else:
