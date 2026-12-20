@@ -55,7 +55,17 @@ Con una sola società il totale non viene ripetuto e i riferimenti al Gruppo div
 Con `template: cliente` (e `autore`) la relazione viene scritta sul template documentale Eurokleis per il
 cliente (`Relazione-Cliente.docx`, lo stesso della nota IFRS 18): copertina, metadati e revisioni compilati,
 corpo riassuntivo generato (`relazione_cliente.py`, con i costruttori comuni in `template_cliente.py`).
-La sezione `dati` accetta anche `formato: unico` (in tal caso `ipotesi` non serve).
+La sezione `dati` accetta anche `formato: unico` (in tal caso `ipotesi` non serve) e `formato: datitfr`,
+che legge il foglio `DatiTFR` del foglio storico (dati già normalizzati, utile quando il foglio applica
+regole proprie, es. futuro servizio fino all'età di pensionamento, come nel foglio Jolly 2026_11).
+
+Se il modello contiene le tabelle IAS 19 in inglese negli allegati (Actuarial assumptions, Sensitivity
+analysis, duration, maturity analysis, come la relazione NH Italia 2025_11), queste vengono compilate
+(sensitivity: tasso ±0,5%, incrementi salariali ±0,5%, turnover ±5 punti) al posto della griglia 3×3 e
+dell'informativa aggiuntiva; dopo la Tabella 7 si aggiungono la scomposizione degli utili/perdite e una nota
+sulla movimentazione (`nota_movimenti`). Con `categorie_mostrate` si scelgono le categorie riportate nelle
+basi tecniche. Se la valutazione precedente non è disponibile come foglio di calcolo, in `precedente` si
+indicano `dbo_apertura` e un file con i soli fogli `Tax` e `Tav` di apertura.
 
 Le tabelle che nel modello erano immagini diventano tabelle Word. Sommario e indici si aggiornano
 all'apertura del documento in Word (confermare la richiesta di aggiornamento dei campi).

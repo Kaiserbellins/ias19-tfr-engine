@@ -157,6 +157,33 @@ def dati_da_foglio_storico(path: str, arrotonda: bool = True) -> DatiValutazione
     return DatiValutazione(dip, aziende)
 
 
+def dati_da_datitfr(path: str) -> DatiValutazione:
+    """Legge il foglio `DatiTFR` del foglio storico: i dati gia normalizzati che il foglio valuta.
+
+    Da usare quando `DatiTFR` non si limita a copiare `InputTFR` ma applica regole proprie
+    (es. foglio Jolly 2026_11: futuro servizio = eta di pensionamento - eta, carriera 1, salario 0,
+    FIP piena). Colonne A..L dalla riga 3, FIP in decimali; righe senza codice ignorate.
+    Le aziende e i loro nomi vengono da `Pilota` come in `dati_da_foglio_storico`.
+    """
+    wb = _apri(path)
+    ws = wb["DatiTFR"]
+    dip = []
+    for r in ws.iter_rows(min_row=3, max_col=12, values_only=True):
+        if not isinstance(r[1], (int, float)):
+            continue
+        _, cod, az, _cc, eta, sesso, anz, fut, car, ral, tfr, fip = r
+        dip.append(_normalizza(cod, az, eta, sesso, anz, fut, car, ral, tfr, _num(fip)))
+    aziende = {}
+    pil = wb["Pilota"]
+    for r in pil.iter_rows(min_row=12, max_row=60, max_col=5, values_only=True):
+        if isinstance(r[0], (int, float)) and r[1] and str(r[1]).strip() and int(_num(r[2])) > 0:
+            aziende[int(r[0])] = Azienda(int(r[0]), str(r[1]).strip(), int(_num(r[2])))
+    wb.close()
+    dv = DatiValutazione(dip, aziende)
+    dv.avvisi.extend(valida(dv))
+    return dv
+
+
 def file_unico(path: str, arrotonda: bool = True):
     """Cartella unica con dati e basi tecniche (es. `dati_test2.xlsx`): (DatiValutazione, Ipotesi).
 

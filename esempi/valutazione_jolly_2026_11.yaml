@@ -1,0 +1,29 @@
+# Caso NH Italia (foglio Jolly) al 30/11/2026: valutazione precedente nota solo dalla relazione 2025_11
+# (DBO di apertura e basi tecniche ricostruite dalle Tabelle 1-6 del modello).
+data_valutazione: 2026-11-30
+metodo: financial
+dati:
+  file: "TFR Jolly 2026_11.xlsx"
+  formato: datitfr
+ipotesi: "TFR Jolly 2026_11.xlsx"
+service_cost: {1: 0.0}
+variazioni_fondo: {1: -222286.0}
+precedente:
+  data: 2025-11-30
+  file: "Ipotesi NHItalia 2025_11.xlsx"
+  dbo_apertura: {1: 2635549.0}
+sensitivity_assoluta: true
+uscita: "Risultati IAS19 Jolly 2026_11.xlsx"
+relazione:
+  modello: "Relazione_NHItalia_IAS19_2025_11_V1.docx"
+  uscita: "Relazione_NHItalia_IAS19_2026_11_V1.docx"
+  cliente: "NH Italia SpA"
+  categorie: {1: "Dirigenti", 2: "Quadri", 3: "Impiegati"}
+  categorie_mostrate: [1, 2, 3]
+  nota_movimenti: >-
+    Le variazioni del fondo (-222.286 euro) rappresentano gli utilizzi del periodo, determinati come differenza
+    tra il fondo TFR contabile al 30 novembre 2025 (2.614.985 euro), rivalutato con il coefficiente di
+    rivalutazione di novembre 2026 al netto dell'imposta sostitutiva (5,135124% lordo, 4,262153% netto),
+    e il fondo TFR contabile al 30 novembre 2026 (2.504.154 euro). Il Service Cost è nullo in quanto gli
+    accantonamenti del periodo sono versati al Fondo di Tesoreria INPS o alla previdenza complementare.
+  data_emissione: 2026-12-20

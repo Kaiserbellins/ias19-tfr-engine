@@ -80,6 +80,8 @@ class DatiRelazione:
     categorie: Dict[int, str] = field(default_factory=dict)
     data_emissione: Optional[date] = None
     sintetica: bool = False   # relazione riassuntiva: metodologia, basi tecniche, risultati e duration
+    categorie_mostrate: Optional[List[int]] = None  # categorie da riportare (default: quelle presenti nei dati)
+    nota_movimenti: str = ""  # nota sulla movimentazione (es. origine delle variazioni del fondo)
 
     @property
     def una_societa(self) -> bool:
@@ -621,6 +623,8 @@ def _ordine(chiavi) -> List[int]:
 
 
 def _categorie_usate(r: DatiRelazione) -> List[int]:
+    if r.categorie_mostrate:
+        return sorted(r.categorie_mostrate)
     return sorted({e.carriera for e in r.dv.dipendenti})
 
 
@@ -1075,6 +1079,130 @@ def _tabella_prima_di(didascalia):
     return el
 
 
+def _testo_movimenti(r: DatiRelazione) -> str:
+    m = r.movimenti[0]
+    dp = data_lunga(r.data_precedente) if r.data_precedente else "inizio periodo"
+    giorni = (r.data_valutazione - r.data_precedente).days if r.data_precedente else 365
+    tasso = float(r.ip_precedente.finanziarie.attualizzazione[0]) if r.ip_precedente else None
+    t = (f"La passività di apertura è quella risultante dalla valutazione al {dp}. ")
+    if tasso is not None:
+        t += (f"La Net Interest Expense è calcolata applicando alla passività di apertura il tasso di "
+              f"attualizzazione del primo anno della curva utilizzata nella valutazione precedente ({pct(tasso, 4)}) "
+              f"per la frazione di anno trascorsa ({giorni} giorni su 365). ")
+    if r.nota_movimenti:
+        t += r.nota_movimenti.strip() + " "
+    t += ("La componente da ipotesi finanziarie è la variazione della passività dovuta al passaggio dalle "
+          "ipotesi finanziarie della valutazione precedente a quelle attuali, a parità di collettivo e di ipotesi "
+          "demografiche; la componente da ipotesi demografiche è la variazione dovuta al successivo cambio delle "
+          "ipotesi demografiche; la componente da esperienza è il residuo, cioè lo scostamento tra quanto "
+          "ipotizzato nella valutazione precedente e quanto effettivamente verificatosi nel periodo (uscite, "
+          "anticipazioni, rivalutazione effettiva del fondo, variazioni del collettivo).")
+    fin0 = r.ip_precedente.finanziarie if r.ip_precedente else None
+    if fin0 is not None:
+        fin1 = r.ip.finanziarie
+        solo_att = (np.allclose(fin0.inflazione, fin1.inflazione)
+                    and all(np.allclose(fin0.incremento_reale[p], fin1.incremento_reale[p]) for p in fin1.incremento_reale))
+        if solo_att:
+            t += (" Poiché le ipotesi di inflazione e di incremento retributivo sono invariate, la componente da "
+                  "ipotesi finanziarie coincide con l'effetto della variazione del tasso di attualizzazione.")
+    comp0 = r.ip_precedente.tavola.componenti if r.ip_precedente else None
+    comp1 = r.ip.tavola.componenti
+    if comp0 is not None and comp1 is not None and abs(m.utile_demografiche) < 0.005:
+        t += " Le ipotesi demografiche sono invariate rispetto alla valutazione precedente."
+    return t
+
+
+def _allegato_en(r: DatiRelazione, cb: "_Costruttore", body, sens_titolo) -> None:
+    """Compila le tabelle IAS 19 in inglese del modello (ipotesi, sensitivity, duration, maturity)."""
+    from dataclasses import replace as _replace
+    from .engine import valuta
+    qn = _ns()
+    fin = r.ip.finanziarie
+    t0 = r.res[0]
+    dbo = t0.dbo_metodo(r.metodo)
+    dip = r.dv.dipendenti
+
+    def var(ipx):
+        return valuta(dip, ipx)[0].dbo_metodo(r.metodo) / dbo - 1.0 if dbo else 0.0
+
+    def incr(d):
+        return _replace(r.ip, finanziarie=_replace(fin, incremento_reale={p: g + d for p, g in fin.incremento_reale.items()}))
+
+    d_att, d_sal, d_turn = 0.005, 0.005, 0.05
+    sens = [
+        ("Discount rate", d_att, var(_replace(r.ip, finanziarie=fin.scala(shift_attualizzazione=d_att))),
+         var(_replace(r.ip, finanziarie=fin.scala(shift_attualizzazione=-d_att)))),
+        ("Salary growth rate", d_sal, var(incr(d_sal)), var(incr(-d_sal))),
+    ]
+    if r.ip.tavola.componenti is not None:
+        sens.append(("Withdrawn rate", d_turn, var(_replace(r.ip, tavola=r.ip.tavola.con_turnover(d_turn))),
+                     var(_replace(r.ip, tavola=r.ip.tavola.con_turnover(-d_turn)))))
+
+    def en_pct(v, dec=2):
+        return pct(v, dec)
+
+    el = sens_titolo.getnext()
+    fine = body.find(qn("w:sectPr"))
+    while el is not None and el is not fine:
+        nxt = el.getnext()
+        testo = _testo(el).strip()
+        if _e_tbl(el) and testo.startswith("Actuarial assumptions"):
+            for tr in el.findall(qn("w:tr")):
+                tcs = tr.findall(qn("w:tc"))
+                etich = _testo(tcs[0]).strip()
+                if etich.startswith("Discount rate"):
+                    _testo_cella(tcs[-1], f"from {en_pct(float(fin.attualizzazione.min()))} to "
+                                          f"{en_pct(float(fin.attualizzazione.max()))}")
+                elif etich.startswith("Expected return"):
+                    _testo_cella(tcs[-1], _descrivi_serie(fin.tasso_rivalutazione()))
+                elif etich.startswith("Future salary"):
+                    nomi_en = {"dirigenti": "Executives", "quadri": "Managers", "impiegati": "Clerks",
+                               "operai": "Workers"}
+                    righe = []
+                    for p in _categorie_usate(r):
+                        nome = _nome_categoria(r, p)
+                        g = fin.incremento_reale[p]
+                        righe.append(f"{nomi_en.get(nome.lower(), nome)} {pct(float(g[0]))}")
+                    tc = tcs[-1]
+                    _testo_cella(tc, righe[0] if righe else "N/A")
+                    p0 = tc.find(qn("w:p"))
+                    for riga in reversed(righe[1:]):
+                        nuovo = copy.deepcopy(p0)
+                        for t in nuovo.iter(qn("w:t")):
+                            t.text = ""
+                        list(nuovo.iter(qn("w:t")))[0].text = riga
+                        p0.addnext(nuovo)
+        elif _e_tbl(el) and "weighted average duration" in testo:
+            tr = el.findall(qn("w:tr"))[-1]
+            _testo_cella(tr.findall(qn("w:tc"))[-1], numero(t0.duration, 2))
+        elif _e_tbl(el) and testo.startswith("Expected maturity"):
+            pg = t0.per_anno["pagamenti"]
+            valori = [float(pg[0]), float(pg[1:3].sum()), float(pg[3:5].sum()), float(pg[5:].sum()), float(pg.sum())]
+            tr = el.findall(qn("w:tr"))[-1]
+            tcs = tr.findall(qn("w:tc"))
+            for tc, v in zip(tcs[-5:], valori):
+                _testo_cella(tc, numero(v, 0))
+        elif _e_p(el) and testo.startswith("Tabella") and "Sensitivity analysis" in testo:
+            img = el.getprevious()
+            while img is not None and not (_e_p(img) and img.findall(".//" + qn("w:drawing"))):
+                if _e_tbl(img):
+                    img = None
+                    break
+                img = img.getprevious()
+            righe = [["", "Change in assumption", "Impact on defined benefit obligation", ""],
+                     ["", "", "Increase in assumption", "Decrease in assumption"]]
+            for nome, d, su, giu in sens:
+                righe.append([nome, numero(100 * d, 1) + "%", pct(su, 3), pct(giu, 3)])
+            tb = cb.tabella(righe, [4.2, 3.2, 3.8, 3.8], intestazioni=2, allinea=["l", "c", "r", "r"],
+                            unioni=[(0, 2, 0, 3)])
+            if img is not None:
+                img.addprevious(tb)
+                _rimuovi(img)
+            else:
+                el.addprevious(tb)
+        el = nxt
+
+
 def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
     import docx
     from docx.oxml import OxmlElement
@@ -1094,19 +1222,40 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
     parti = [body] + [h._element for s in doc.sections for h in
                       (s.header, s.footer, s.first_page_header, s.first_page_footer, s.even_page_header,
                        s.even_page_footer)]
+    titolo = re.search(r"Relazione di valutazione al (\d{1,2} \w+ \d{4})", _testo(body))
+    vecchie_date = {vecchia_data, vecchia_data.lower(), titolo.group(1) if titolo else ""} - {""}
+    rif_vecchio = None
+    m_data = re.fullmatch(r"(\d{1,2}) (\w+) (\d{4})", vecchia_data or (titolo.group(1) if titolo else ""))
+    if m_data and m_data.group(2).lower() in MESI:
+        rif_vecchio = f"{m_data.group(3)}_{MESI.index(m_data.group(2).lower()) + 1:02d}"
+    rif_nuovo = f"{r.data_valutazione.year}_{r.data_valutazione.month:02d}"
     for parte in parti:
         for p in parte.iter(qn("w:p")):
             _sostituisci(p, vecchio_cliente, r.cliente)
-            _sostituisci(p, vecchia_data, nuova_data)
+            for vd in vecchie_date:
+                _sostituisci(p, vd, nuova_data)
+            if rif_vecchio:
+                _sostituisci(p, rif_vecchio, rif_nuovo)
 
     # --- stato del documento: data di emissione
     emissione = (r.data_emissione or date.today()).strftime("%d/%m/%Y")
-    stato = _trova(body, lambda el: _e_tbl(el) and _testo(el).startswith("Versione"))
-    if stato is not None:
-        tr = stato.findall(qn("w:tr"))[1]
-        for t in tr.iter(qn("w:t")):
-            if re.fullmatch(r"\d{2}/\d{2}/\d{4}", t.text or ""):
-                t.text = emissione
+    # copertina e tabella delle versioni: date (anche spezzate su piu run o risultati di campi DATE)
+    from datetime import datetime as _dt
+    em = r.data_emissione or date.today()
+    for prop in ("created", "modified", "last_printed"):
+        setattr(cp, prop, _dt(em.year, em.month, em.day, 12, 0))
+    for parte in parti[1:]:
+        for p in parte.iter(qn("w:p")):
+            for d in set(re.findall(r"\d{2}/\d{2}/\d{4}", _testo(p))):
+                _sostituisci(p, d, emissione)
+    for el in body:
+        if _e_p(el) and _stile(el) in ("Titolo1", "Heading1"):
+            break
+        if not _e_tbl(el):
+            continue
+        for p in el.iter(qn("w:p")):
+            for d in set(re.findall(r"\d{2}/\d{2}/\d{4}", _testo(p))):
+                _sostituisci(p, d, emissione)
 
     # --- prototipi (solo nel corpo della relazione, dopo sommario e indici)
     def paragrafi_corpo():
@@ -1180,7 +1329,7 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
             m = re.search(r"n\. ([\d\.]+) dipendenti", _testo(p))
             if m:
                 _sostituisci(p, m.group(0), f"n. {numero(n_tot, 0)} dipendenti")
-    soc_par = [p for p in paragrafi if re.search(r"dipendenti n\. \d+$", _testo(p).strip())]
+    soc_par = [p for p in paragrafi if re.search(r"dipendenti n\. [\d\.]+$", _testo(p).strip())]
     if r.una_societa:
         for p in paragrafi:
             for vecchio, nuovo in (("della Società e delle sue controllate", "della Società"),
@@ -1226,12 +1375,12 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
         paragrafi = paragrafi_corpo()
     if nie is not None:
         _inserisci_dopo(nie, [_paragrafo(nie, [
-            ("Utili e perdite attuariali: ", None),
+            ("Utili e perdite attuariali: ", True),
             ("variazioni della passività dovute alla modifica delle ipotesi finanziarie (tassi di attualizzazione, "
              "inflazione, incrementi retributivi), alla modifica delle ipotesi demografiche (dimissioni, "
              "anticipazioni, mortalità) e agli scostamenti tra le ipotesi della valutazione precedente e quanto "
              "effettivamente verificatosi nel periodo (esperienza). Sono rilevati tra le altre componenti del "
-             "conto economico complessivo (§120 e §127).", None)])])
+             "conto economico complessivo (§120 e §127).", False)])])
 
     # --- Tabella 7 e scomposizione degli utili/perdite
     img7 = didasc_t.getprevious()
@@ -1258,15 +1407,22 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
         ultimo = _inserisci_dopo(ultimo, [
             OxmlElement("w:p"),
             _paragrafo(corpo, [(
-                "Gli utili e le perdite attuariali della Tabella precedente sono scomposti, per ciascuna società, "
+                "Gli utili e le perdite attuariali della Tabella precedente sono scomposti"
+                + ("" if r.una_societa else ", per ciascuna società,") + " "
                 "tra effetto dell'esperienza, delle ipotesi demografiche e delle ipotesi finanziarie (valori "
                 "positivi = utili, cioè riduzione della passività):", None)]),
             _tabella_scomposizione(r, cb),
             _didascalia(proto_didasc_t, "Scomposizione degli utili e delle perdite attuariali"),
         ])
-    # informativa aggiuntiva dopo la Tabella 7, prima della firma
-    _inserisci_dopo(ultimo, [OxmlElement("w:p")] + _informativa(r, cb, h1, h2, corpo, proto_didasc_t)
-                    + [OxmlElement("w:p")])
+    # modello con l'informativa IAS 19 in inglese negli allegati (Actuarial assumptions, Sensitivity
+    # analysis, duration, maturity analysis): si compilano quelle tabelle e non si aggiunge l'informativa
+    modello_en = _trova(body, lambda el: _e_tbl(el) and _testo(el).strip().startswith("Actuarial assumptions"))
+    if r.movimenti and modello_en is not None:
+        ultimo = _inserisci_dopo(ultimo, [OxmlElement("w:p"), _paragrafo(corpo, [(_testo_movimenti(r), None)])])
+    if modello_en is None:
+        # informativa aggiuntiva dopo la Tabella 7, prima della firma
+        _inserisci_dopo(ultimo, [OxmlElement("w:p")] + _informativa(r, cb, h1, h2, corpo, proto_didasc_t)
+                        + [OxmlElement("w:p")])
 
     # --- allegati: una scheda e un grafico per societa
     paragrafi = paragrafi_corpo()
@@ -1310,8 +1466,10 @@ def scrivi_relazione(modello: str, uscita: str, r: DatiRelazione) -> None:
         for el in da_togliere:
             _rimuovi(el)
 
-    # --- sensitivity 3x3 per societa
-    if sens_titolo is not None:
+    # --- sensitivity: tabelle del modello in inglese oppure griglia 3x3 per societa
+    if sens_titolo is not None and modello_en is not None:
+        _allegato_en(r, cb, body, sens_titolo)
+    elif sens_titolo is not None:
         intro = sens_titolo.getnext()
         while intro is not None and not (_e_p(intro) and _testo(intro).strip()):
             intro = intro.getnext()

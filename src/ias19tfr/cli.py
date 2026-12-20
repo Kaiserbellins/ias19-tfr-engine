@@ -37,7 +37,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .engine import valuta
-from .io_excel import dati_da_foglio_storico, dati_da_schema_cliente, file_unico, ipotesi_da_excel
+from .io_excel import dati_da_datitfr, dati_da_foglio_storico, dati_da_schema_cliente, file_unico, ipotesi_da_excel
 from .output import scrivi_risultati
 from .riconciliazione import movimentazione
 from .scenari import griglia_sensitivity, scomposizione_csl, sensitivity_assoluta
@@ -57,6 +57,8 @@ def _carica_dati(spec: dict, base: Path, cfg: dict):
     f = str(base / spec["file"])
     if spec.get("formato") == "unico":
         return file_unico(f)[0]
+    if spec.get("formato") == "datitfr":
+        return dati_da_datitfr(f)
     if spec.get("formato", "cliente") == "storico":
         return dati_da_foglio_storico(f)
     return dati_da_schema_cliente(
@@ -157,7 +159,9 @@ def esegui(cfg_path: str) -> int:
             data_precedente=_data(prec["data"]) if prec else None, ip_precedente=ip_prev, trasferimenti=tr,
             categorie={int(k): str(v) for k, v in (rel.get("categorie") or {}).items()},
             data_emissione=_data(rel["data_emissione"]) if rel.get("data_emissione") else None,
-            sintetica=bool(rel.get("sintetica")))
+            sintetica=bool(rel.get("sintetica")),
+            categorie_mostrate=[int(x) for x in rel["categorie_mostrate"]] if rel.get("categorie_mostrate") else None,
+            nota_movimenti=str(rel.get("nota_movimenti") or ""))
         if rel.get("template") == "cliente":
             from .relazione_cliente import scrivi_relazione_cliente
             scrivi_relazione_cliente(modello, str(base / rel["uscita"]), dr, autore=rel.get("autore", ""))
