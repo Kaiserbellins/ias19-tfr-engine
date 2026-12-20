@@ -7,7 +7,7 @@ dati:
   formato: datitfr
 ipotesi: "TFR Jolly 2026_11.xlsx"
 service_cost: {1: 0.0}
-variazioni_fondo: {1: -222286.0}
+variazioni_fondo: {1: -329759.75}
 precedente:
   data: 2025-11-30
   file: "Ipotesi NHItalia 2025_11.xlsx"
@@ -21,9 +21,6 @@ relazione:
   categorie: {1: "Dirigenti", 2: "Quadri", 3: "Impiegati"}
   categorie_mostrate: [1, 2, 3]
   nota_movimenti: >-
-    Le variazioni del fondo (-222.286 euro) rappresentano gli utilizzi del periodo, determinati come differenza
-    tra il fondo TFR contabile al 30 novembre 2025 (2.614.985 euro), rivalutato con il coefficiente di
-    rivalutazione di novembre 2026 al netto dell'imposta sostitutiva (5,135124% lordo, 4,262153% netto),
-    e il fondo TFR contabile al 30 novembre 2026 (2.504.154 euro). Il Service Cost è nullo in quanto gli
-    accantonamenti del periodo sono versati al Fondo di Tesoreria INPS o alla previdenza complementare.
-  data_emissione: 2026-12-20
+    Le variazioni del fondo (-329.759,75 euro) corrispondono agli utilizzi del periodo comunicati dalla
+    Società. Il Service Cost è nullo in quanto gli accantonamenti del periodo sono versati al Fondo di
+    Tesoreria INPS o alla previdenza complementare.
