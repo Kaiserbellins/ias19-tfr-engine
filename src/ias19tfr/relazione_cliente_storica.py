@@ -207,9 +207,9 @@ class _Trasferimento:
                 continue
             if r.find(qn("w:instrText")) is not None:
                 continue
-            testo = re.sub(r"\t+", " ", "".join(t.text or "" for t in r.findall(qn("w:t"))))
-            if r.find(qn("w:tab")) is not None:
-                testo = testo + " " if testo else " "
+            testo = "".join((c.text or "") if c.tag == qn("w:t") else " " for c in r
+                            if c.tag in (qn("w:t"), qn("w:tab")))
+            testo = re.sub(r"[ \t]{2,}", " ", testo.replace("\t", " "))
             if not testo:
                 continue
             rpr = r.find(qn("w:rPr"))
